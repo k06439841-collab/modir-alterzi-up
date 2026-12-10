@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#15584f"><meta name="description" content="مدير الترزي لإدارة الزباين وطلبات التفصيل">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
+<title>مدير الترزي</title></head><body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" title="مدير الترزي" aria-hidden="true">
+      <svg viewBox="0 0 48 48" role="img" aria-label="مقص"><circle cx="11" cy="12" r="5.5"/><circle cx="11" cy="36" r="5.5"/><path d="M15.5 15.5 38 36M15.5 32.5 38 12M20 20l-5 5"/></svg>
+    </div>
+    <div><h1>مدير الترزي</h1><p id="brandSubtitle">الزباين وطلبات التفصيل في مكان واحد</p></div>
+  </div>
+  <nav class="main-nav" aria-label="أقسام التطبيق">
+    <button class="nav-button active" data-view="ordersView">الطلبات</button>
+    <button class="nav-button" data-view="customersView">قائمة الزباين</button>
+    <button class="nav-button" data-view="reportView">التقارير</button>
+  </nav>
+  <div class="top-actions">
+    <button class="button button-quiet" id="installButton" hidden>تثبيت التطبيق</button>
+    <details class="backup-menu">
+      <summary aria-label="القائمة">القائمة</summary>
+      <div class="backup-options">
+        <button class="button button-outline" id="subStatusBtn">حالة الاشتراك</button>
+        <button class="button button-outline" id="exportButton">تنزيل نسخة</button>
+        <label class="button button-outline file-button">استعادة نسخة<input id="importFile" type="file" accept="application/json,.json" hidden></label>
+        <button class="button button-outline" id="settingsButton">الإعدادات</button>
+        <small id="lastBackupLabel"></small>
+      </div>
+    </details>
+  </div>
+</header>
+
+<main class="page">
+  <div class="install-banner" id="installBanner" hidden>
+    <div>
+      <strong>📲 ثبّت «مدير الترزي» كتطبيق على جهازك</strong>
+      <p>يعمل بدون إنترنت وبسرعة كاملة من الشاشة الرئيسية.</p>
+    </div>
+    <div class="install-banner-actions">
+      <button class="button button-primary" id="bannerInstallBtn">تثبيت الآن</button>
+      <button class="button button-clear" id="dismissInstallBtn">لاحقاً</button>
+    </div>
+  </div>
+
+  <div class="backup-banner" id="backupBanner" hidden><span id="backupText"></span><div><button class="button button-primary" id="bannerBackup">تنزيل نسخة الآن</button><button class="button button-clear" id="bannerLater">ذكّرني بكرة</button></div></div>
+
+  <section id="ordersView" class="app-view">
+    <section class="welcome"><div><span class="eyebrow">إدارة المحل</span><h2>طلبات التفصيل</h2><p>سجل بيانات الزبون ومقاساته، وتابع المواعيد والحساب بسهولة.</p></div><div class="date-chip" id="todayLabel"></div></section>
+    <section class="stats" aria-label="ملخص الطلبات"><article class="stat-card"><span class="stat-icon icon-teal">▤</span><div><span class="stat-label">كل الطلبات</span><strong id="totalCount">٠</strong></div></article><article class="stat-card"><span class="stat-icon icon-amber">◷</span><div><span class="stat-label">قيد التنفيذ</span><strong id="activeCount">٠</strong></div></article><article class="stat-card"><span class="stat-icon icon-green">✓</span><div><span class="stat-label">تم التسليم</span><strong id="deliveredCount">٠</strong></div></article><article class="stat-card"><span class="stat-icon icon-sand">ج</span><div><span class="stat-label">إجمالي المتبقي</span><strong id="balanceTotal">٠</strong></div></article></section>
+    <section class="orders-panel"><div class="panel-heading"><div><h2>سجل الطلبات</h2><p>ابحث بالاسم أو الموبايل أو رقم الطلب.</p></div><div class="panel-heading-actions"><div class="result-count" id="resultCount">٠ طلب</div><button class="button button-primary" id="addButton"><span aria-hidden="true">＋</span> طلب جديد</button></div></div>
+    <div class="date-filters" id="dateFilters" aria-label="تصفية حسب موعد التسليم"><button class="active" data-date="all">الكل</button><button data-date="today">تسليم النهارده</button><button data-date="week">خلال ٧ أيام</button><button data-date="late">المتأخر</button></div>
+    <div class="search-bar"><label class="search-field desktop-search-field"><span class="field-icon" aria-hidden="true">⌕</span><span class="sr-only">البحث باسم الزبون</span><input id="nameSearch" type="search" placeholder="اسم الزبون أو رقم الطلب" autocomplete="off"></label><label class="search-field desktop-search-field"><span class="field-icon" aria-hidden="true">☎</span><span class="sr-only">البحث برقم الموبايل</span><input id="phoneSearch" type="search" inputmode="tel" placeholder="ابحث برقم الموبايل" autocomplete="off"></label><label class="search-field mobile-search-field"><span class="field-icon" aria-hidden="true">⌕</span><span class="sr-only">بحث سريع بالاسم أو الموبايل</span><input id="quickSearch" type="search" placeholder="الاسم أو الموبايل أو رقم الطلب" autocomplete="off"></label><select id="statusFilter" aria-label="تصفية حسب حالة الطلب"><option value="all">كل الحالات</option><option value="قيد التنفيذ">قيد التنفيذ</option><option value="جاهز">جاهز</option><option value="تم التسليم">تم التسليم</option></select><button class="button button-clear" id="clearSearch">مسح</button></div>
+    <div class="search-hint" id="searchHint">اكتب الاسم أو الموبايل واضغط Enter. النتائج المطابقة ستظهر باللون الأصفر.</div>
+    <div class="table-wrap"><table><thead><tr><th>الزبون</th><th>التفصيلة والقماش</th><th>موعد التسليم</th><th>السعر</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody id="ordersBody"></tbody></table><div class="empty-state" id="emptyState"><div class="empty-icon">✂</div><h3>لسه مفيش طلبات</h3><p>ابدأ بإضافة أول طلب، وبياناتك هتفضل محفوظة على هذا الجهاز والمتصفح.</p><button class="button button-primary" id="emptyAddButton">إضافة أول طلب</button></div></div>
+    <div class="panel-foot"><span>اضغط «التفاصيل» لمراجعة المقاسات وباقي البيانات.</span><span id="storageLabel">الحفظ تلقائي على هذا الجهاز</span></div></section>
+  </section>
+
+  <section id="customersView" class="app-view" hidden><section class="welcome"><div><span class="eyebrow">قاعدة بيانات المحل</span><h2>قائمة الزباين</h2><p>مقاسات كل زبون محفوظة هنا لاستخدامها في طلباته القادمة.</p></div><button class="button button-primary" id="addCustomerButton">＋ زبون جديد</button></section>
+  <section class="orders-panel"><div class="panel-heading"><div><h2>الزباين المحفوظون</h2><p>ابحث بالاسم أو رقم الموبايل.</p></div><div class="result-count" id="customerCount">٠ زبون</div></div>
+  <div class="search-bar"><label class="search-field"><span class="field-icon">⌕</span><span class="sr-only">البحث عن زبون بالاسم</span><input id="customerNameSearch" type="search" placeholder="ابحث باسم الزبون" autocomplete="off"></label><label class="search-field"><span class="field-icon">☎</span><span class="sr-only">البحث عن زبون بالموبايل</span><input id="customerPhoneSearch" type="search" placeholder="ابحث برقم الموبايل" inputmode="tel" autocomplete="off"></label><button class="button button-clear" id="customerClearButton">مسح</button></div>
+  <div class="search-hint" id="customerSearchHint">اكتب الاسم أو الموبايل لعرض ملف الزبون ومقاساته.</div>
+  <div class="table-wrap"><table class="customer-table"><thead><tr id="customersHead"></tr></thead><tbody id="customersBody"></tbody></table><div class="empty-state" id="customersEmpty"><div class="empty-icon">♙</div><h3>قائمة الزباين فاضية</h3><p>أول ما تحفظ طلبًا جديدًا، بيانات الزبون ومقاساته هتتحفظ هنا تلقائيًا.</p><button class="button button-primary" id="emptyCustomerButton">إضافة زبون</button></div></div>
+  <div class="panel-foot"><span>تعديل المقاسات من هنا يحدّث ملف الزبون، وسيتم استخدامها تلقائيًا في طلبه القادم.</span><span>الحفظ تلقائي</span></div></section></section>
+
+  <section id="reportView" class="app-view" hidden><section class="welcome"><div><span class="eyebrow">حسابات المحل</span><h2>التقرير الشهري</h2><p>التحصيل والمصروفات وصافي الشهر.</p></div><label class="month-picker">الشهر<input id="reportMonth" type="month"></label></section>
+  <section class="stats"><article class="stat-card"><div><span class="stat-label">المحصّل</span><strong id="repCollected">٠</strong></div></article><article class="stat-card"><div><span class="stat-label">المصروفات</span><strong id="repExpenses">٠</strong></div></article><article class="stat-card"><div><span class="stat-label">الصافي</span><strong id="repNet">٠</strong></div></article><article class="stat-card"><div><span class="stat-label">طلبات جديدة</span><strong id="repOrders">٠</strong></div></article></section>
+  <section class="orders-panel"><div class="panel-heading"><div><h2>المصروفات</h2><p id="repDetails"></p></div></div><form class="expense-form" id="expenseForm"><input id="expenseTitle" maxlength="100" placeholder="البند: خيط، إيجار، أجرة" aria-label="بند المصروف"><input id="expenseAmount" inputmode="decimal" placeholder="المبلغ" aria-label="المبلغ"><input id="expenseDate" type="date" aria-label="التاريخ"><button class="button button-primary">إضافة</button></form><div class="table-wrap"><table class="expense-table"><thead><tr><th>التاريخ</th><th>البند</th><th>المبلغ</th><th></th></tr></thead><tbody id="expensesBody"></tbody></table></div></section></section>
+
+  <footer class="footer-note"><span class="shield">●</span> خذ نسخة احتياطية بانتظام، خصوصًا قبل تغيير الجهاز أو المتصفح.</footer>
+</main>
+
+<dialog id="orderDialog" class="dialog"><form id="orderForm" novalidate><div class="dialog-head"><div><span class="eyebrow">بيانات الطلب</span><h2 id="formTitle">إضافة طلب جديد</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><input type="hidden" id="orderId">
+<div class="form-section"><h3>بيانات الزبون</h3><label>اختيار زبون محفوظ (اختياري)<select id="customerSelect"><option value="">زبون جديد أو إدخال يدوي</option></select></label><div class="form-grid two"><label><span>اسم الزبون <b>*</b></span><input id="customerName" required maxlength="100" placeholder="مثال: أحمد محمد"></label><label><span>رقم الموبايل</span><input id="customerPhone" inputmode="tel" maxlength="30" placeholder="رقم للتواصل"></label></div><div class="phone-matches" id="phoneMatches"></div><label class="check-row"><input id="updateCustomerMeasurements" type="checkbox"><span>حدّث ملف الزبون بالاسم والموبايل والمقاسات المكتوبة</span></label></div>
+<div class="form-section"><h3>المقاسات بالسنتيمتر</h3><div class="form-grid measurements" id="orderMeasures"></div></div>
+<div class="form-section"><h3>القطع المطلوبة</h3><div id="itemsList"></div><button type="button" class="button button-quiet" id="addItem">＋ قطعة أخرى</button><div class="items-totals" id="itemsTotals"><div class="items-total-cell items-total-main"><span>الإجمالي</span><strong id="itemsTotal">٠</strong></div><div class="items-total-cell"><span>عدد القطع</span><strong id="itemsCount">٠</strong></div></div></div>
+<div class="form-section"><h3>مواعيد الطلب</h3><div class="form-grid three"><label><span>تاريخ الطلب</span><input id="orderDate" type="date"></label><label><span>موعد التسليم</span><input id="deliveryDate" type="date"></label><label><span>حالة الطلب</span><select id="status"><option>قيد التنفيذ</option><option>جاهز</option><option>تم التسليم</option></select></label></div></div>
+<div class="form-section"><h3>الدفعات</h3><div id="paymentsList"></div><button type="button" class="button button-quiet" id="addPayment">＋ دفعة</button><p class="totals-line" id="orderTotals"></p></div><div class="form-section"><label><span>ملاحظات</span><textarea id="notes" rows="2" maxlength="1000"></textarea></label></div><p class="form-error" id="formError" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button button-outline" data-close>إلغاء</button><button type="submit" class="button button-primary" id="saveOrderButton">حفظ الطلب</button></div></form></dialog>
+
+<dialog id="customerDialog" class="dialog"><form id="customerForm" novalidate><div class="dialog-head"><div><span class="eyebrow">ملف الزبون</span><h2 id="customerFormTitle">إضافة زبون</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><input type="hidden" id="customerId">
+<div class="form-section"><div class="form-grid two"><label><span>اسم الزبون <b>*</b></span><input id="profileName" required maxlength="100"></label><label><span>رقم الموبايل</span><input id="profilePhone" inputmode="tel" maxlength="30"></label></div></div>
+<div class="form-section image-upload-section"><h3>صورة الزبون</h3><p class="image-note">تُحفظ في قائمة الزباين، ولا تظهر في تفاصيل القماش أو طلبات الزباين الآخرين.</p><div class="image-picker"><label class="button button-outline">اختيار صورة الزبون<input id="profilePhotoInput" type="file" accept="image/*" hidden></label><input type="hidden" id="profilePhotoId"><img id="profilePhotoPreview" class="form-photo-preview" alt="معاينة صورة الزبون" hidden></div><div class="image-clear-row"><span>إزالة الصورة الحالية</span><button type="button" class="button button-danger" id="clearProfilePhoto">إزالة صورة الزبون</button></div></div><div class="form-section"><h3>المقاسات الحالية بالسنتيمتر</h3><div class="form-grid measurements" id="profileMeasures"></div></div>
+<div class="form-section"><label><span>ملاحظات عن الزبون</span><textarea id="profileNotes" rows="2" maxlength="1000"></textarea></label></div><p class="form-error" id="customerFormError" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button button-outline" data-close>إلغاء</button><button type="submit" class="button button-primary">حفظ بيانات الزبون</button></div></form></dialog>
+
+<dialog id="detailsDialog" class="dialog details-dialog"><div class="dialog-head"><div><span class="eyebrow">مراجعة الطلب</span><h2 id="detailsTitle">تفاصيل الطلب</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><div id="detailsContent" class="details-grid"></div><div id="detailsItems"></div><div class="form-section"><h3>سجل الدفعات</h3><ul class="payments-log" id="detailsPayments"></ul><p class="totals-line" id="detailsTotals"></p><div class="quick-payment" id="quickPayment"><input id="quickAmount" inputmode="decimal" placeholder="مبلغ دفعة جديدة" aria-label="مبلغ دفعة جديدة"><button type="button" class="button button-primary" id="addQuickPayment">تسجيل دفعة</button></div></div><div class="dialog-actions"><button type="button" class="button button-primary" id="detailsWhatsapp">إرسال واتساب</button><button type="button" class="button button-outline" id="detailsReceipt">إرسال إيصال</button><button type="button" class="button button-outline" id="detailsPrint">طباعة الإيصال</button><button type="button" class="button button-outline" data-close>إغلاق</button></div></dialog>
+
+<dialog id="settingsDialog" class="dialog"><form id="settingsForm" novalidate><div class="dialog-head"><h2>الإعدادات</h2><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><div class="form-section"><h3>بيانات المحل (تظهر في الإيصال والواتساب)</h3><div class="form-grid two"><label><span>اسم المحل</span><input id="shopName" maxlength="60"></label><label><span>رقم المحل</span><input id="shopPhone" inputmode="tel" maxlength="30"></label></div></div><div class="form-section"><label><span>مقاسات إضافية (كل مقاس في سطر)</span><textarea id="extraMeasures" rows="4"></textarea></label></div><p class="form-error" id="settingsError" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button button-outline" data-close>إلغاء</button><button type="submit" class="button button-primary">حفظ الإعدادات</button></div></form></dialog>
+
+<dialog id="subDialog" class="dialog">
+  <form id="subForm" novalidate>
+    <div class="dialog-head">
+      <div><span class="eyebrow">الاشتراك والتفعيل</span><h2 id="subDialogTitle">حالة الاشتراك</h2></div>
+      <button type="button" class="icon-button" id="subCloseBtn" data-close aria-label="إغلاق">×</button>
+    </div>
+    <div class="form-section">
+      <div class="sub-status-box" id="subStatusBox"></div>
+      <div class="device-id-card">
+        <span>رقم الجهاز الخاص بك (أرسله للمطور للتفعيل):</span>
+        <div class="device-id-row">
+          <strong id="deviceIdDisplay">---</strong>
+          <button type="button" class="button button-quiet" id="copyDeviceIdBtn">نسخ الرقم</button>
+          <button type="button" class="button button-primary" id="whatsappSubBtn">طلب التفعيل واتساب</button>
+        </div>
+      </div>
+    </div>
+    <div class="form-section">
+      <label><span>أدخل كود التفعيل</span>
+        <input id="activationKeyInput" placeholder="الصق الكود هنا (TM2-...)" dir="ltr" autocomplete="off" spellcheck="false" style="text-align:center;font-weight:700;font-size:12px">
+      </label>
+      <div class="device-id-row" style="margin-top:8px">
+        <button type="button" class="button button-quiet" id="pasteKeyBtn">لصق الكود من الحافظة</button>
+      </div>
+      <p class="image-note" style="margin-top:8px">الكود طويل شوية، الأسهل تنسخه من رسالة واتساب وتلصقه هنا بدل ما تكتبه بإيدك.</p>
+    </div>
+    <p class="form-error" id="subError" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="submit" class="button button-primary">تفعيل الاشتراك الآن</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="printArea"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js" defer></script>
+</body></html>

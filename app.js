@@ -1,0 +1,1084 @@
+(() => {
+'use strict';
+
+/* ===== التخزين ===== */
+const KEYS = { orders: 'galabeya_orders_v1', customers: 'tailor_customers_v1', expenses: 'tailor_expenses_v1', settings: 'tailor_settings_v1' };
+const BACKUP_KEY = 'tailor_last_backup', SNOOZE_KEY = 'tailor_backup_snooze', SAFETY_KEY = 'tailor_before_v4';
+const BASE_MEASURES = [['length', 'الطول'], ['shoulder', 'الكتف'], ['chest', 'الصدر'], ['waist', 'الوسط'], ['sleeve', 'الكم'], ['neck', 'الرقبة'], ['sideLength', 'الطول الجانبي']];
+const DEFAULT_SETTINGS = { shopName: '', shopPhone: '', lastNo: 0, extraMeasures: [{ key: 'x_hem', label: 'وسع الذيل' }, { key: 'x_cuff', label: 'الأسورة' }] };
+
+const $ = id => document.getElementById(id);
+function readJson(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; } }
+const readList = key => { const v = readJson(key, []); return Array.isArray(v) ? v : []; };
+
+let state = loadState();
+let dateFilter = 'all', toastTimer = null, deferredInstall = null, saving = false;
+let draftItems = [], draftPayments = [], customerPhoto = null, clearCustomerPhoto = false, detailsId = null, detailsUrls = [];
+
+function loadState() {
+  return { orders: readList(KEYS.orders), customers: readList(KEYS.customers), expenses: readList(KEYS.expenses), settings: { ...DEFAULT_SETTINGS, ...readJson(KEYS.settings, {}) } };
+}
+function save(changes) {
+  const names = Object.keys(changes), old = names.map(n => localStorage.getItem(KEYS[n]));
+  try {
+    names.forEach(n => localStorage.setItem(KEYS[n], JSON.stringify(changes[n])));
+    state = { ...state, ...changes };
+    return true;
+  } catch {
+    names.forEach((n, i) => { try { old[i] === null ? localStorage.removeItem(KEYS[n]) : localStorage.setItem(KEYS[n], old[i]); } catch {} });
+    notify('تعذر الحفظ. تأكد من وجود مساحة متاحة في المتصفح.');
+    return false;
+  }
+}
+
+const id = prefix => prefix + '-' + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+const digits = v => String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const norm = v => digits(v).toLowerCase().replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+function phoneKey(v) {
+  let p = digits(v).replace(/\D/g, '').replace(/^00/, '');
+  if (/^201\d{9}$/.test(p)) p = '0' + p.slice(2);
+  return p;
+}
+function parseNum(v) {
+  let s = digits(v).replace(/[\s٬]/g, '').replace(/[٫،]/g, '.');
+  if (!s) return '';
+  s = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? s.replace(/,/g, '') : s.replace(/,/g, '.');
+  return /^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : NaN;
+}
+const round = n => Math.round(n * 100) / 100;
+const money = v => new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(Number(v) || 0);
+function dateKey(d = new Date()) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dateFmt(v) {
+  if (!v) return '—';
+  const d = new Date(v + 'T00:00:00');
+  return Number.isNaN(+d) ? '—' : new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+}
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function notify(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200); }
+function showError(elId, msg) { const e = $(elId); e.textContent = msg; e.hidden = !msg; if (msg) e.scrollIntoView({ block: 'nearest' }); }
+const closeDialog = d => { if (d.open) d.close(); };
+
+const measures = () => BASE_MEASURES.concat(state.settings.extraMeasures.map(m => [m.key, m.label]));
+const orderTotal = o => round(o.items.reduce((a, it) => a + (Number(it.qty) || 1) * (Number(it.price) || 0), 0));
+const orderPaid = o => round(o.payments.reduce((a, p) => a + (Number(p.amount) || 0), 0));
+const orderRemain = o => Math.max(0, round(orderTotal(o) - orderPaid(o)));
+const pieces = o => o.items.reduce((a, it) => a + (Number(it.qty) || 1), 0);
+const isOverdue = o => !!o.delivery && o.delivery < dateKey() && o.status !== 'تم التسليم';
+
+function upgradeOrder(o) {
+  if (Array.isArray(o.items) && Array.isArray(o.payments)) return o;
+  const { style, fabric, fabricPhotoId, price, deposit, ...rest } = o;
+  return {
+    ...rest,
+    items: Array.isArray(o.items) ? o.items : [{ id: id('ITM'), qty: 1, style: style || '', fabric: fabric || '', fabricPhotoId: fabricPhotoId || '', price: Number(price) || 0 }],
+    payments: Array.isArray(o.payments) ? o.payments : (Number(deposit) > 0 ? [{ id: id('PAY'), date: o.orderDate || String(o.updatedAt || '').slice(0, 10) || dateKey(), amount: Number(deposit), note: 'عربون' }] : [])
+  };
+}
+function numberOrders(list, lastNo) {
+  let last = Math.max(Number(lastNo) || 0, ...list.map(o => Number(o.no) || 0));
+  const used = new Set();
+  const sorted = list.slice().sort((a, b) => String(a.orderDate || a.updatedAt || '').localeCompare(String(b.orderDate || b.updatedAt || '')));
+  const numbers = new Map();
+  for (const o of sorted) { let n = Number(o.no) || 0; if (!n || used.has(n)) n = ++last; used.add(n); numbers.set(o.id, n); }
+  return { orders: list.map(o => ({ ...o, no: numbers.get(o.id) })), lastNo: last };
+}
+
+function findCustomer(name, phone, list = state.customers) {
+  const n = norm(name), p = phoneKey(phone);
+  if (!n) return null;
+  const sameName = list.filter(c => norm(c.name) === n);
+  if (p) return sameName.find(c => phoneKey(c.phone) === p) || sameName.find(c => !phoneKey(c.phone)) || null;
+  return sameName.length === 1 ? sameName[0] : null;
+}
+const isDuplicate = (c, list) => list.some(x => x.id !== c.id && norm(x.name) === norm(c.name) && phoneKey(x.phone) === phoneKey(c.phone));
+const pickMeasures = src => Object.fromEntries(measures().map(([k]) => [k, String(src[k] ?? '')]));
+function newCustomer(source) {
+  const now = new Date().toISOString();
+  return { id: id('CUS'), name: source.name || '', phone: source.phone || '', ...pickMeasures(source), notes: '', photoId: '', createdAt: now, updatedAt: now };
+}
+function linkOrders(orders, customers) {
+  const list = customers.slice();
+  const linked = orders.map(o => {
+    if (o.customerId !== undefined || !o.name) return o;
+    let c = findCustomer(o.name, o.phone, list);
+    if (!c) { c = newCustomer(o); list.push(c); }
+    return { ...o, customerId: c.id };
+  });
+  return { orders: linked, customers: list };
+}
+
+function startupUpgrade() {
+  const needs = state.orders.some(o => !Array.isArray(o.items) || !Array.isArray(o.payments) || !o.no || o.customerId === undefined);
+  if (!needs) return;
+  try { if (!localStorage.getItem(SAFETY_KEY)) localStorage.setItem(SAFETY_KEY, JSON.stringify({ orders: state.orders, customers: state.customers })); } catch {}
+  const linked = linkOrders(state.orders.map(upgradeOrder), state.customers);
+  const numbered = numberOrders(linked.orders, state.settings.lastNo);
+  save({ orders: numbered.orders, customers: linked.customers, settings: { ...state.settings, lastNo: numbered.lastNo } });
+}
+
+let photoDb = null;
+function db() {
+  return photoDb || (photoDb = new Promise((resolve, reject) => {
+    const req = indexedDB.open('tailor_manager_photos', 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }));
+}
+function photoTx(mode, work) {
+  return db().then(d => new Promise((resolve, reject) => {
+    const tx = d.transaction('photos', mode), req = work(tx.objectStore('photos'));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  }));
+}
+const putPhoto = (blob, key = id('IMG')) => photoTx('readwrite', s => s.put({ id: key, blob, type: blob.type || 'image/jpeg' })).then(() => key);
+const getPhoto = key => photoTx('readonly', s => s.get(key)).then(r => r?.blob || null);
+const removePhoto = key => key ? photoTx('readwrite', s => s.delete(key)).catch(() => {}) : Promise.resolve();
+function compressPhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) return reject(new Error('not image'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight)), canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('compress')), 'image/jpeg', .82);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('open')); };
+    img.src = url;
+  });
+}
+function setPreview(img, blob) {
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  if (!blob) { img.hidden = true; img.removeAttribute('src'); delete img.dataset.url; return; }
+  img.dataset.url = img.src = URL.createObjectURL(blob);
+  img.hidden = false;
+}
+const loadPreview = (key, img) => key ? getPhoto(key).then(b => setPreview(img, b)).catch(() => {}) : Promise.resolve();
+
+function openView(view) {
+  document.querySelectorAll('.app-view').forEach(x => x.hidden = x.id !== view);
+  document.querySelectorAll('.nav-button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  renderAll();
+}
+const BRAND_TAGLINE = 'الزباين وطلبات التفصيل في مكان واحد';
+/* اسم المحل تحت عنوان التطبيق، ولو مفيش اسم بيرجع للجملة التعريفية */
+function renderBrand() {
+  const el = $('brandSubtitle');
+  if (el) el.textContent = state.settings.shopName || BRAND_TAGLINE;
+}
+function renderAll() { renderBrand(); renderOrders(); renderCustomers(); renderReport(); renderBackupBanner(); }
+
+function searchTerms() {
+  const quick = $('quickSearch').value;
+  return { name: norm($('nameSearch').value), phone: phoneKey($('phoneSearch').value), quick: norm(quick), quickPhone: phoneKey(quick), quickNo: /^#?\d{1,5}$/.test(digits(quick).trim()) ? Number(digits(quick).replace(/\D/g, '')) : 0 };
+}
+function matchesDate(o) {
+  if (dateFilter === 'all') return true;
+  if (dateFilter === 'late') return isOverdue(o);
+  if (!o.delivery || o.status === 'تم التسليم') return false;
+  const today = dateKey(), end = new Date(); end.setDate(end.getDate() + 6);
+  return dateFilter === 'today' ? o.delivery === today : o.delivery >= today && o.delivery <= dateKey(end);
+}
+function filteredOrders() {
+  const t = searchTerms(), status = $('statusFilter').value;
+  return state.orders.filter(o =>
+    (!t.name || norm(o.name).includes(t.name) || t.name.replace('#', '') === String(o.no)) &&
+    (!t.phone || phoneKey(o.phone).includes(t.phone)) &&
+    (!t.quick || norm(o.name).includes(t.quick) || (t.quickPhone && phoneKey(o.phone).includes(t.quickPhone)) || (t.quickNo && o.no === t.quickNo)) &&
+    (status === 'all' || o.status === status) && matchesDate(o)
+  ).sort((a, b) => (a.delivery || '9999').localeCompare(b.delivery || '9999'));
+}
+const hasQuery = () => { const t = searchTerms(); return !!(t.name || t.phone || t.quick); };
+
+function renderOrders() {
+  const rows = filteredOrders(), query = hasQuery(), body = $('ordersBody');
+  const filtered = query || dateFilter !== 'all' || $('statusFilter').value !== 'all';
+  $('emptyState').hidden = rows.length > 0;
+  $('emptyState').querySelector('h3').textContent = filtered && state.orders.length ? 'مفيش طلبات مطابقة' : 'لسه مفيش طلبات';
+  $('emptyAddButton').hidden = filtered && state.orders.length > 0;
+  $('resultCount').textContent = money(rows.length) + ' طلب';
+  $('searchHint').classList.toggle('has-query', query);
+  $('searchHint').textContent = query ? 'تم العثور على ' + money(rows.length) + ' طلب مطابق. النتيجة مميزة بالأصفر.' : 'ابحث بالاسم أو الموبايل أو رقم الطلب. النتائج تظهر أثناء الكتابة.';
+  body.innerHTML = rows.map(o => {
+    const first = o.items[0] || {};
+    const status = o.status === 'تم التسليم' ? 'status-done' : o.status === 'جاهز' ? 'status-ready' : 'status-active';
+    return '<tr class="' + (query ? 'search-match' : '') + '">' +
+      '<td><span class="customer-name">' + esc(o.name) + '</span> <span class="order-no">#' + money(o.no) + '</span><span class="customer-phone">' + esc(o.phone || 'بدون رقم') + '</span></td>' +
+      '<td class="style-cell"><span class="style-title">' + esc(first.style || 'تفصيلة جلابية') + '</span><span class="fabric-text">' + esc(first.fabric || 'القماش غير محدد') + ' · ' + money(pieces(o)) + ' قطعة</span></td>' +
+      '<td><span class="delivery-date">' + dateFmt(o.delivery) + '</span>' + (isOverdue(o) ? '<span class="late-badge"><span class="late-clock" aria-hidden="true">◷</span> متأخر</span>' : '') + '</td>' +
+      '<td class="amount">' + money(orderTotal(o)) + '</td><td>' + money(orderPaid(o)) + '</td><td class="amount remaining">' + money(orderRemain(o)) + '</td>' +
+      '<td><span class="status-pill ' + status + '">' + esc(o.status || 'قيد التنفيذ') + '</span></td>' +
+      '<td><div class="row-actions">' + [['details', 'التفاصيل'], ['whatsapp', 'واتساب'], ['edit', 'تعديل'], ['delete', 'حذف']].map(([a, label]) => '<button class="small-action" data-action="' + a + '" data-id="' + esc(o.id) + '">' + label + '</button>').join('') + '</div></td></tr>';
+  }).join('');
+  const delivered = state.orders.filter(o => o.status === 'تم التسليم').length;
+  $('totalCount').textContent = money(state.orders.length);
+  $('activeCount').textContent = money(state.orders.length - delivered);
+  $('deliveredCount').textContent = money(delivered);
+  $('balanceTotal').textContent = money(state.orders.reduce((a, o) => a + orderRemain(o), 0));
+}
+
+function filteredCustomers() {
+  const n = norm($('customerNameSearch').value), p = phoneKey($('customerPhoneSearch').value);
+  return state.customers.filter(c => (!n || norm(c.name).includes(n)) && (!p || phoneKey(c.phone).includes(p))).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+}
+function renderCustomers() {
+  const list = filteredCustomers(), cb = $('customersBody'), defs = measures();
+  const query = !!(norm($('customerNameSearch').value) || phoneKey($('customerPhoneSearch').value));
+  cb.querySelectorAll('img[data-url]').forEach(img => URL.revokeObjectURL(img.dataset.url));
+  cb.innerHTML = '';
+  $('customersHead').innerHTML = ['الصورة', 'اسم الزبون', 'رقم الموبايل', ...defs.map(d => d[1]), 'آخر تحديث', 'إجراءات'].map(h => '<th>' + esc(h) + '</th>').join('');
+  $('customerCount').textContent = money(list.length) + ' زبون';
+  $('customersEmpty').hidden = list.length > 0;
+  $('customerSearchHint').classList.toggle('has-query', query);
+  $('customerSearchHint').textContent = query ? 'تم العثور على ' + money(list.length) + ' زبون. الاسم المطابق مميز بالأصفر.' : 'ابحث بالاسم أو الموبايل لعرض ملف الزبون ومقاساته.';
+  for (const c of list) {
+    const row = document.createElement('tr');
+    if (query) row.className = 'customer-match';
+    const count = state.orders.filter(o => o.customerId === c.id).length;
+    const filled = defs.filter(([k]) => c[k]);
+    const mobile = filled.length ? '<details class="mobile-measurements"><summary>المقاسات</summary><div>' + filled.map(([k, l]) => '<span>' + esc(l) + ': <b>' + esc(c[k]) + '</b></span>').join('') + '</div></details>' : '';
+    row.innerHTML = '<td class="avatar-cell"><span class="avatar-fallback">' + esc((c.name || '؟').slice(0, 1)) + '</span><img class="profile-avatar" alt="صورة ' + esc(c.name) + '" hidden></td>' +
+      '<td class="col-name"><span class="customer-name">' + esc(c.name) + '</span>' + mobile + '</td>' +
+      '<td class="col-phone customer-phone">' + esc(c.phone || '—') + '</td>' +
+      defs.map(([k]) => '<td class="customer-measure">' + esc(c[k] || '—') + '</td>').join('') +
+      '<td class="col-updated">' + dateFmt((c.updatedAt || '').slice(0, 10)) + '</td>' +
+      '<td class="col-actions"><div class="profile-actions"><span class="customer-order-count">' + money(count) + ' طلب</span>' + [['order', 'طلب جديد'], ['edit', 'تعديل المقاسات'], ['delete', 'حذف']].map(([a, label]) => '<button class="small-action" data-customer-action="' + a + '" data-id="' + esc(c.id) + '">' + label + '</button>').join('') + '</div></td>';
+    cb.appendChild(row);
+    if (c.photoId) {
+      const img = row.querySelector('.profile-avatar');
+      loadPreview(c.photoId, img).then(() => { if (!img.hidden) row.querySelector('.avatar-fallback').hidden = true; });
+    }
+  }
+}
+
+function renderReport() {
+  const month = $('reportMonth').value || dateKey().slice(0, 7);
+  const inMonth = d => String(d || '').startsWith(month);
+  const collected = round(state.orders.flatMap(o => o.payments).filter(p => inMonth(p.date)).reduce((a, p) => a + Number(p.amount || 0), 0));
+  const monthOrders = state.orders.filter(o => inMonth(o.orderDate));
+  const expenses = state.expenses.filter(e => inMonth(e.date)).sort((a, b) => b.date.localeCompare(a.date));
+  const spent = round(expenses.reduce((a, e) => a + Number(e.amount || 0), 0));
+  $('repCollected').textContent = money(collected);
+  $('repExpenses').textContent = money(spent);
+  $('repNet').textContent = money(round(collected - spent));
+  $('repOrders').textContent = money(monthOrders.length);
+  $('repDetails').textContent = 'طلبات الشهر: ' + money(monthOrders.reduce((a, o) => a + pieces(o), 0)) + ' قطعة بقيمة ' + money(monthOrders.reduce((a, o) => a + orderTotal(o), 0)) + '. تم تسليم ' + money(state.orders.filter(o => inMonth(o.deliveredAt)).length) + ' طلب خلال الشهر.';
+  $('expensesBody').innerHTML = expenses.map(e => '<tr><td>' + dateFmt(e.date) + '</td><td>' + esc(e.title) + '</td><td class="amount">' + money(e.amount) + '</td><td><button class="small-action" data-expense="' + esc(e.id) + '">حذف</button></td></tr>').join('') || '<tr><td colspan="4" class="muted-cell">لا توجد مصروفات في هذا الشهر.</td></tr>';
+}
+function addExpense(e) {
+  e.preventDefault();
+  const title = $('expenseTitle').value.trim(), amount = parseNum($('expenseAmount').value), date = $('expenseDate').value || dateKey();
+  if (!title || !(amount > 0)) return notify('اكتب بند المصروف ومبلغًا صحيحًا.');
+  if (save({ expenses: state.expenses.concat({ id: id('EXP'), title, amount, date }) })) {
+    $('expenseTitle').value = ''; $('expenseAmount').value = '';
+    $('reportMonth').value = date.slice(0, 7);
+    renderReport(); renderBackupBanner(); notify('تم تسجيل المصروف.');
+  }
+}
+
+const emptyItem = () => ({ id: id('ITM'), qty: '1', price: '', style: '', fabric: '', fabricPhotoId: '', pendingPhoto: null });
+const emptyPayment = (note = '') => ({ id: id('PAY'), date: dateKey(), amount: '', note });
+
+function measureInputs(container, prefix, values = {}) {
+  container.innerHTML = measures().map(([k, l]) => '<label>' + esc(l) + '<input id="' + prefix + esc(k) + '" inputmode="decimal" autocomplete="off" value="' + esc(values[k] ?? '') + '"></label>').join('');
+}
+function readMeasures(prefix, errorId) {
+  const out = {};
+  for (const [k, label] of measures()) {
+    const n = parseNum($(prefix + k).value);
+    if (Number.isNaN(n)) { showError(errorId, 'مقاس «' + label + '» لازم يكون رقمًا.'); return null; }
+    out[k] = String(n);
+  }
+  return out;
+}
+function renderItems() {
+  $('itemsList').innerHTML = draftItems.map((it, i) =>
+    '<div class="item-card" data-index="' + i + '"><div class="item-head"><div class="item-head-info"><strong>القطعة ' + money(i + 1) + '</strong><span class="item-subtotal">المجموع: <b data-subtotal="' + i + '">٠</b></span></div>' + (draftItems.length > 1 ? '<button type="button" class="small-action" data-item-action="remove">حذف القطعة</button>' : '') + '</div>' +
+    '<div class="form-grid two"><label>العدد<input data-field="qty" inputmode="numeric" value="' + esc(it.qty) + '"></label><label>سعر القطعة الواحدة<input data-field="price" inputmode="decimal" value="' + esc(it.price) + '"></label>' +
+    '<label>التفصيلة<input data-field="style" maxlength="200" placeholder="مثال: ياقة واقفة، تطريز" value="' + esc(it.style) + '"></label><label>القماش<input data-field="fabric" maxlength="120" placeholder="النوع أو اللون" value="' + esc(it.fabric) + '"></label></div>' +
+    '<div class="image-picker"><label class="button button-outline">صورة القماش<input type="file" accept="image/*" data-field="photo" hidden></label>' + (it.pendingPhoto || it.fabricPhotoId ? '<button type="button" class="button button-danger" data-item-action="clear-photo">إزالة الصورة</button>' : '') + '<img class="form-photo-preview" alt="معاينة صورة القماش" hidden></div></div>'
+  ).join('');
+  draftItems.forEach((it, i) => {
+    const img = $('itemsList').children[i].querySelector('img');
+    if (it.pendingPhoto) setPreview(img, it.pendingPhoto); else loadPreview(it.fabricPhotoId, img);
+  });
+  updateTotals();
+}
+function renderPayments() {
+  $('paymentsList').innerHTML = draftPayments.map((p, i) =>
+    '<div class="payment-row" data-index="' + i + '"><label>المبلغ<input data-field="amount" inputmode="decimal" value="' + esc(p.amount) + '"></label><label>التاريخ<input data-field="date" type="date" value="' + esc(p.date) + '"></label><label>ملاحظة<input data-field="note" maxlength="80" value="' + esc(p.note) + '"></label><button type="button" class="icon-button" data-payment-remove aria-label="حذف الدفعة">×</button></div>'
+  ).join('');
+  updateTotals();
+}
+function draftTotals() {
+  const total = round(draftItems.reduce((a, it) => a + (parseNum(it.qty) || 0) * (parseNum(it.price) || 0), 0));
+  const paid = round(draftPayments.reduce((a, p) => a + (parseNum(p.amount) || 0), 0));
+  return { total, paid };
+}
+function updateTotals() {
+  const { total, paid } = draftTotals();
+  $('orderTotals').textContent = 'الإجمالي: ' + money(total) + ' · المدفوع: ' + money(paid) + ' · المتبقي: ' + money(Math.max(0, round(total - paid)));
+  /* مجموع كل قطعة على حدة + صندوق الإجمالي تحت قسم القطع */
+  const cards = $('itemsList').children;
+  draftItems.forEach((it, i) => {
+    const cell = cards[i] && cards[i].querySelector('[data-subtotal]');
+    if (cell) cell.textContent = money(round((parseNum(it.qty) || 0) * (parseNum(it.price) || 0)));
+  });
+  if ($('itemsTotal')) $('itemsTotal').textContent = money(total);
+  if ($('itemsCount')) $('itemsCount').textContent = money(draftItems.reduce((a, it) => a + (parseNum(it.qty) || 0), 0));
+}
+function fillCustomerSelect(selected = '') {
+  $('customerSelect').innerHTML = '<option value="">زبون جديد أو إدخال يدوي</option>' + state.customers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar')).map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + (c.phone ? ' — ' + esc(c.phone) : '') + '</option>').join('');
+  $('customerSelect').value = state.customers.some(c => c.id === selected) ? selected : '';
+}
+function fillFromCustomer(c) {
+  $('customerSelect').value = c.id;
+  $('customerName').value = c.name || '';
+  $('customerPhone').value = c.phone || '';
+  measures().forEach(([k]) => $(k).value = c[k] ?? '');
+  $('updateCustomerMeasurements').checked = false;
+  $('phoneMatches').innerHTML = '';
+}
+function suggestByPhone() {
+  const p = phoneKey($('customerPhone').value), name = norm($('customerName').value);
+  const matches = p.length >= 8 ? state.customers.filter(c => phoneKey(c.phone) === p && norm(c.name) !== name) : [];
+  $('phoneMatches').innerHTML = matches.length ? '<span>مسجل على هذا الرقم:</span>' + matches.map(c => '<button type="button" class="small-action" data-pick="' + esc(c.id) + '">' + esc(c.name) + '</button>').join('') : '';
+}
+function openOrderForm(order = null, customer = null) {
+  $('orderForm').reset();
+  showError('formError', '');
+  $('phoneMatches').innerHTML = '';
+  $('orderId').value = order?.id || '';
+  $('formTitle').textContent = order ? 'تعديل الطلب #' + money(order.no) : 'إضافة طلب جديد';
+  measureInputs($('orderMeasures'), '', order || {});
+  fillCustomerSelect(order?.customerId || '');
+  $('orderDate').value = order ? order.orderDate || '' : dateKey();
+  $('deliveryDate').value = order?.delivery || '';
+  $('status').value = order?.status || 'قيد التنفيذ';
+  $('notes').value = order?.notes || '';
+  if (order) { $('customerName').value = order.name || ''; $('customerPhone').value = order.phone || ''; }
+  draftItems = order ? order.items.map(it => ({ ...emptyItem(), ...it, qty: String(it.qty || 1), price: String(it.price || '') })) : [emptyItem()];
+  draftPayments = order ? order.payments.map(p => ({ ...p, amount: String(p.amount), note: p.note || '' })) : [emptyPayment('عربون')];
+  renderItems(); renderPayments();
+  if (customer) fillFromCustomer(customer);
+  $('orderDialog').showModal();
+  $('customerName').focus();
+}
+async function submitOrder(e) {
+  e.preventDefault();
+  if (saving) return;
+  showError('formError', '');
+  const name = $('customerName').value.trim(), phone = $('customerPhone').value.trim();
+  if (!name) { showError('formError', 'اكتب اسم الزبون أولًا.'); return $('customerName').focus(); }
+  const values = readMeasures('', 'formError');
+  if (!values) return;
+  for (const [i, it] of draftItems.entries()) {
+    const qty = parseNum(it.qty), price = parseNum(it.price);
+    if (!Number.isInteger(qty) || qty < 1) return showError('formError', 'عدد القطعة ' + money(i + 1) + ' لازم يكون رقمًا صحيحًا من 1.');
+    if (Number.isNaN(price)) return showError('formError', 'سعر القطعة ' + money(i + 1) + ' غير صحيح.');
+  }
+  if (draftPayments.some(p => Number.isNaN(parseNum(p.amount)))) return showError('formError', 'يوجد مبلغ دفعة غير صحيح.');
+  if (draftPayments.some(p => parseNum(p.amount) > 0 && !p.date)) return showError('formError', 'اختر تاريخ كل دفعة.');
+  const { total, paid } = draftTotals();
+  if (paid > total) return showError('formError', 'المدفوع أكبر من إجمالي السعر. راجع المبالغ.');
+
+  const previous = state.orders.find(o => o.id === $('orderId').value);
+  const update = $('updateCustomerMeasurements').checked;
+  const selected = state.customers.find(c => c.id === $('customerSelect').value);
+  const sameAsBefore = previous && norm(previous.name) === norm(name);
+  let customers = state.customers.slice(), profile = null;
+  if (selected && (update || norm(selected.name) === norm(name) || (sameAsBefore && previous.customerId === selected.id))) profile = selected;
+  else profile = findCustomer(name, phone);
+  const keepUnlinked = !profile && !update && sameAsBefore && previous.customerId === '' && phoneKey(previous.phone) === phoneKey(phone);
+  if (profile && update) {
+    const updated = { ...profile, name, phone, ...values, updatedAt: new Date().toISOString() };
+    if (isDuplicate(updated, customers)) return showError('formError', 'يوجد ملف زبون آخر بنفس الاسم والرقم.');
+    customers = customers.map(c => c.id === profile.id ? updated : c);
+  } else if (!profile && !keepUnlinked) {
+    profile = newCustomer({ name, phone, ...values });
+    customers.push(profile);
+  }
+
+  saving = true;
+  const button = $('saveOrderButton'); button.disabled = true;
+  const added = [];
+  try {
+    const items = [];
+    for (const it of draftItems) {
+      const { pendingPhoto, ...item } = it;
+      if (pendingPhoto) { item.fabricPhotoId = await putPhoto(pendingPhoto); added.push(item.fabricPhotoId); }
+      items.push({ ...item, qty: parseNum(it.qty), price: parseNum(it.price) || 0, style: it.style.trim(), fabric: it.fabric.trim() });
+    }
+    const status = $('status').value;
+    const no = previous?.no || state.settings.lastNo + 1;
+    const value = {
+      ...previous, ...values, id: previous?.id || id('ORD'), no, customerId: profile?.id || '', name, phone, items,
+      payments: draftPayments.filter(p => parseNum(p.amount) > 0).map(p => ({ ...p, amount: parseNum(p.amount), note: p.note.trim() })),
+      orderDate: $('orderDate').value, delivery: $('deliveryDate').value, status,
+      deliveredAt: status === 'تم التسليم' ? previous?.deliveredAt || dateKey() : '',
+      notes: $('notes').value.trim(), updatedAt: new Date().toISOString()
+    };
+    const orders = previous ? state.orders.map(o => o.id === value.id ? value : o) : state.orders.concat(value);
+    if (save({ orders, customers, settings: { ...state.settings, lastNo: Math.max(state.settings.lastNo, no) } })) {
+      const kept = new Set(items.map(it => it.fabricPhotoId));
+      previous?.items.forEach(it => { if (!kept.has(it.fabricPhotoId)) removePhoto(it.fabricPhotoId); });
+      closeDialog($('orderDialog'));
+      renderAll();
+      notify(previous ? 'تم تعديل الطلب.' : 'تم حفظ الطلب رقم ' + money(no) + '.');
+    } else added.forEach(removePhoto);
+  } catch {
+    added.forEach(removePhoto);
+    notify('تعذر حفظ الصورة. جرّب صورة أصغر أو أعد فتح التطبيق.');
+  } finally {
+    saving = false; button.disabled = false;
+  }
+}
+
+function openCustomerForm(c = null) {
+  $('customerForm').reset();
+  showError('customerFormError', '');
+  $('customerFormTitle').textContent = c ? 'تعديل ملف الزبون' : 'إضافة زبون';
+  $('customerId').value = c?.id || '';
+  $('profileName').value = c?.name || '';
+  $('profilePhone').value = c?.phone || '';
+  $('profileNotes').value = c?.notes || '';
+  measureInputs($('profileMeasures'), 'profile_', c || {});
+  customerPhoto = null; clearCustomerPhoto = false;
+  setPreview($('profilePhotoPreview'), null);
+  loadPreview(c?.photoId, $('profilePhotoPreview'));
+  $('customerDialog').showModal();
+  $('profileName').focus();
+}
+async function submitCustomer(e) {
+  e.preventDefault();
+  if (saving) return;
+  showError('customerFormError', '');
+  const old = state.customers.find(c => c.id === $('customerId').value);
+  const name = $('profileName').value.trim(), phone = $('profilePhone').value.trim();
+  if (!name) return showError('customerFormError', 'اكتب اسم الزبون أولًا.');
+  const values = readMeasures('profile_', 'customerFormError');
+  if (!values) return;
+  const c = { ...(old || newCustomer({})), name, phone, ...values, notes: $('profileNotes').value.trim(), updatedAt: new Date().toISOString() };
+  if (isDuplicate(c, state.customers)) return showError('customerFormError', 'يوجد زبون مسجل بنفس الاسم ورقم الموبايل. افتح ملفه وعدّله.');
+  saving = true;
+  try {
+    if (customerPhoto) c.photoId = await putPhoto(customerPhoto);
+    else if (clearCustomerPhoto) c.photoId = '';
+    const customers = old ? state.customers.map(x => x.id === c.id ? c : x) : state.customers.concat(c);
+    const orders = state.orders.map(o => old && o.customerId === c.id && o.name === old.name && o.phone === old.phone ? { ...o, name, phone } : o);
+    if (save({ customers, orders })) {
+      if (old?.photoId && old.photoId !== c.photoId) removePhoto(old.photoId);
+      closeDialog($('customerDialog'));
+      renderAll();
+      notify('تم حفظ ملف الزبون.');
+    } else if (customerPhoto) removePhoto(c.photoId);
+  } catch {
+    notify('تعذر حفظ الصورة. جرّب صورة أصغر أو أعد فتح التطبيق.');
+  } finally { saving = false; }
+}
+
+function renderDetails() {
+  const o = state.orders.find(x => x.id === detailsId);
+  if (!o) return;
+  detailsUrls.forEach(URL.revokeObjectURL); detailsUrls = [];
+  $('detailsTitle').textContent = 'طلب #' + money(o.no) + ' · ' + o.name;
+  const fields = [['رقم الموبايل', o.phone], ['الحالة', o.status + (isOverdue(o) ? ' (متأخر)' : '')], ['تاريخ الطلب', dateFmt(o.orderDate)], ['موعد التسليم', dateFmt(o.delivery)], ...measures().map(([k, l]) => [l, o[k]]), ['ملاحظات', o.notes]];
+  $('detailsContent').innerHTML = fields.map(([l, v]) => '<div class="detail-item"><span class="detail-label">' + esc(l) + '</span><span class="detail-value">' + esc(v || '—') + '</span></div>').join('');
+  $('detailsItems').innerHTML = o.items.map((it, i) => '<div class="item-card"><strong>' + money(it.qty || 1) + ' × ' + esc(it.style || 'جلابية') + '</strong><span>' + esc(it.fabric || 'القماش غير محدد') + ' — ' + money(it.price) + ' للقطعة</span><img class="form-photo-preview" data-item="' + i + '" alt="صورة القماش" hidden></div>').join('');
+  o.items.forEach((it, i) => {
+    if (!it.fabricPhotoId) return;
+    getPhoto(it.fabricPhotoId).then(blob => {
+      const img = $('detailsItems').querySelector('[data-item="' + i + '"]');
+      if (!blob || !img || detailsId !== o.id) return;
+      const u = URL.createObjectURL(blob); detailsUrls.push(u); img.src = u; img.hidden = false;
+    }).catch(() => {});
+  });
+  $('detailsPayments').innerHTML = o.payments.map(p => '<li><span>' + dateFmt(p.date) + (p.note ? ' · ' + esc(p.note) : '') + '</span><b>' + money(p.amount) + '</b></li>').join('') || '<li><span>لا توجد دفعات بعد.</span></li>';
+  $('detailsTotals').textContent = 'الإجمالي: ' + money(orderTotal(o)) + ' · المدفوع: ' + money(orderPaid(o)) + ' · المتبقي: ' + money(orderRemain(o));
+  $('quickPayment').hidden = orderRemain(o) <= 0;
+}
+function openDetails(o) { detailsId = o.id; $('quickAmount').value = ''; renderDetails(); $('detailsDialog').showModal(); }
+function addQuickPayment() {
+  const o = state.orders.find(x => x.id === detailsId), amount = parseNum($('quickAmount').value);
+  if (!o || !(amount > 0)) return notify('اكتب مبلغًا صحيحًا.');
+  if (amount > orderRemain(o)) return notify('المبلغ أكبر من المتبقي (' + money(orderRemain(o)) + ').');
+  const next = { ...o, payments: o.payments.concat({ id: id('PAY'), date: dateKey(), amount, note: '' }), updatedAt: new Date().toISOString() };
+  if (save({ orders: state.orders.map(x => x.id === o.id ? next : x) })) { $('quickAmount').value = ''; renderDetails(); renderAll(); notify('تم تسجيل الدفعة.'); }
+}
+
+function whatsappText(o) {
+  const shop = state.settings.shopName, remain = orderRemain(o);
+  const lines = ['السلام عليكم أ/ ' + o.name];
+  if (o.status === 'جاهز') lines.push('طلبك رقم ' + o.no + ' (' + pieces(o) + ' قطعة) جاهز للاستلام.');
+  else if (o.status === 'تم التسليم') lines.push('بخصوص طلبك رقم ' + o.no + ' الذي تم تسليمه.');
+  else lines.push('طلبك رقم ' + o.no + ' (' + pieces(o) + ' قطعة) قيد التنفيذ' + (o.delivery ? '، وموعد التسليم ' + dateFmt(o.delivery) : '') + '.');
+  lines.push(remain > 0 ? 'المتبقي: ' + money(remain) + ' ج.م' : 'الحساب خالص.');
+  if (shop) lines.push(shop);
+  return lines.join('\n');
+}
+function sendWhatsapp(o) {
+  let p = phoneKey(o.phone);
+  if (p.length < 8) return notify('لا يوجد رقم موبايل صحيح لهذا الطلب.');
+  if (p.startsWith('0')) p = '2' + p;
+  window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(whatsappText(o)), '_blank', 'noopener');
+}
+function printReceipt(o) {
+  const row = (a, b) => '<tr><td>' + a + '</td><td>' + b + '</td></tr>';
+  $('printArea').innerHTML = '<h2>' + esc(state.settings.shopName || 'إيصال تفصيل') + '</h2>' + (state.settings.shopPhone ? '<p>' + esc(state.settings.shopPhone) + '</p>' : '') +
+    '<div class="receipt-no">طلب رقم ' + money(o.no) + '</div><table>' + row('الزبون', esc(o.name)) + row('الموبايل', esc(o.phone || '—')) + row('تاريخ الطلب', dateFmt(o.orderDate)) + row('موعد التسليم', dateFmt(o.delivery)) + '</table><hr><table>' +
+    o.items.map(it => row(money(it.qty || 1) + ' × ' + esc(it.style || 'جلابية') + (it.fabric ? ' (' + esc(it.fabric) + ')' : ''), money((it.qty || 1) * it.price))).join('') + '</table><hr><table>' +
+    row('الإجمالي', money(orderTotal(o))) + o.payments.map(p => row('دفعة ' + dateFmt(p.date), money(p.amount))).join('') + row('<b>المتبقي</b>', '<b>' + money(orderRemain(o)) + '</b>') + '</table><p>برجاء إحضار الإيصال عند الاستلام.</p>';
+  window.print();
+}
+
+/* ===== الإيصال الإلكتروني (صورة تُرسل للعميل على واتساب) ===== */
+const RECEIPT_W = 760, RECEIPT_PAD = 36, RECEIPT_SCALE = 2;
+const RECEIPT_FONT = '"Cairo", "Segoe UI", Tahoma, Arial, sans-serif';
+
+function fitText(ctx, text, max) {
+  const v = String(text || '');
+  if (ctx.measureText(v).width <= max) return v;
+  let out = v;
+  while (out.length > 1 && ctx.measureText(out + '…').width > max) out = out.slice(0, -1);
+  return out + '…';
+}
+/* يبني وصف الإيصال سطرًا سطرًا، وكل سطر له ارتفاعه، والقماش بيتقاس على المجموع */
+function receiptOps(o) {
+  const ops = [], shop = state.settings.shopName || 'إيصال تفصيل';
+  const text = (v, size, color, h, align = 'right', weight = '600') => ops.push({ t: 'text', v, f: weight + ' ' + size + 'px ' + RECEIPT_FONT, c: color, h, align });
+  const pair = (r, l, size, color, h, colorL) => ops.push({ t: 'pair', r, l, fr: '700 ' + size + 'px ' + RECEIPT_FONT, fl: '700 ' + size + 'px ' + RECEIPT_FONT, c: color, cl: colorL || color, h });
+  const rule = h => ops.push({ t: 'rule', h });
+  const gap = h => ops.push({ t: 'gap', h });
+
+  text(shop, 30, '#15584f', 44, 'right', '800');
+  if (state.settings.shopPhone) text('تليفون المحل: ' + state.settings.shopPhone, 17, '#6b7c78', 26);
+  rule(30);
+  pair('إيصال طلب رقم ' + money(o.no), dateFmt(o.orderDate), 19, '#183b37', 32);
+  pair('الزبون', o.name, 19, '#183b37', 32);
+  if (o.phone) pair('الموبايل', o.phone, 19, '#183b37', 32);
+  rule(30);
+  pair('القطع', 'الإجمالي', 15, '#6b7c78', 26);
+  o.items.forEach((it, i) => {
+    const qty = Number(it.qty) || 1, price = Number(it.price) || 0;
+    const title = 'القطعة ' + money(i + 1) + ': ' + (it.style || 'جلابية') + (it.fabric ? ' (' + it.fabric + ')' : '');
+    pair(title, money(round(qty * price)), 18, '#183b37', 30);
+    text('العدد ' + money(qty) + ' × سعر القطعة ' + money(price) + ' ج.م', 14, '#6b7c78', 24);
+  });
+  rule(30);
+  pair('الإجمالي', money(orderTotal(o)) + ' ج.م', 21, '#183b37', 36);
+  pair('المدفوع', money(orderPaid(o)) + ' ج.م', 19, '#4a6a62', 32);
+  pair('المتبقي', money(orderRemain(o)) + ' ج.م', 24, '#15584f', 42);
+  if (o.delivery) pair('موعد التسليم', dateFmt(o.delivery), 19, '#183b37', 34);
+  gap(8);
+  text('شكرًا لتعاملكم معنا', 17, '#6b7c78', 30, 'center');
+  return ops;
+}
+function buildReceiptCanvas(o) {
+  const ops = receiptOps(o);
+  const height = ops.reduce((a, op) => a + op.h, 0) + RECEIPT_PAD * 2;
+  const cv = document.createElement('canvas');
+  cv.width = RECEIPT_W * RECEIPT_SCALE;
+  cv.height = Math.round(height * RECEIPT_SCALE);
+  const ctx = cv.getContext('2d');
+  ctx.scale(RECEIPT_SCALE, RECEIPT_SCALE);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, RECEIPT_W, height);
+  ctx.fillStyle = '#15584f';
+  ctx.fillRect(0, 0, RECEIPT_W, 7);
+  ctx.textBaseline = 'middle';
+  try { ctx.direction = 'rtl'; } catch {}
+  let y = RECEIPT_PAD;
+  const inner = RECEIPT_W - RECEIPT_PAD * 2;
+  for (const op of ops) {
+    const mid = y + op.h / 2;
+    if (op.t === 'text') {
+      ctx.font = op.f; ctx.fillStyle = op.c;
+      ctx.textAlign = op.align === 'center' ? 'center' : 'right';
+      ctx.fillText(op.v, op.align === 'center' ? RECEIPT_W / 2 : RECEIPT_W - RECEIPT_PAD, mid);
+    } else if (op.t === 'pair') {
+      ctx.font = op.fl;
+      const leftW = ctx.measureText(op.l).width;
+      ctx.fillStyle = op.cl; ctx.textAlign = 'left';
+      ctx.fillText(op.l, RECEIPT_PAD, mid);
+      ctx.font = op.fr; ctx.fillStyle = op.c; ctx.textAlign = 'right';
+      ctx.fillText(fitText(ctx, op.r, inner - leftW - 18), RECEIPT_W - RECEIPT_PAD, mid);
+    } else if (op.t === 'rule') {
+      ctx.strokeStyle = '#e2e9e6'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(RECEIPT_PAD, mid); ctx.lineTo(RECEIPT_W - RECEIPT_PAD, mid); ctx.stroke();
+    }
+    y += op.h;
+  }
+  return cv;
+}
+function dataUrlToBlob(url) {
+  const parts = String(url).split(',');
+  const mime = (parts[0].match(/data:([^;]+)/) || [])[1] || 'image/png';
+  const bin = atob(parts[1] || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+function receiptMessage(o) {
+  const lines = ['إيصال طلب رقم ' + money(o.no) + ' — ' + (state.settings.shopName || 'مدير الترزي'),
+    'أ/ ' + o.name,
+    'الإجمالي: ' + money(orderTotal(o)) + ' ج.م',
+    'المدفوع: ' + money(orderPaid(o)) + ' ج.م',
+    'المتبقي: ' + money(orderRemain(o)) + ' ج.م'];
+  if (o.delivery) lines.push('موعد التسليم: ' + dateFmt(o.delivery));
+  lines.push('صورة الإيصال في المرفقات.');
+  return lines.join('\n');
+}
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function openReceiptWhatsapp(o) {
+  let p = phoneKey(o.phone);
+  if (p.length < 8) return false;
+  if (p.startsWith('0')) p = '2' + p;
+  window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(receiptMessage(o)), '_blank', 'noopener');
+  return true;
+}
+/* يجهّز الصورة ويشاركها لو المتصفح بيسمح، وإلا بينزّلها ويفتح واتساب بنص الإيصال */
+function sendReceipt(o) {
+  let file;
+  try {
+    file = new File([dataUrlToBlob(buildReceiptCanvas(o).toDataURL('image/png'))], 'receipt-' + o.no + '.png', { type: 'image/png' });
+  } catch { return notify('تعذر تجهيز صورة الإيصال. جرّب طباعة الإيصال.'); }
+  const text = receiptMessage(o);
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], text }).then(() => notify('تم تجهيز الإيصال للمشاركة.'))
+      .catch(err => {
+        if (err && err.name === 'AbortError') return;
+        downloadFile(file);
+        openReceiptWhatsapp(o);
+        notify('مقدرتش أفتح المشاركة، فنزّلنا صورة الإيصال على جهازك.');
+      });
+    return;
+  }
+  downloadFile(file);
+  const opened = openReceiptWhatsapp(o);
+  notify(opened ? 'نزّلنا صورة الإيصال وفتحنا واتساب. ارفق الصورة في المحادثة.' : 'نزّلنا صورة الإيصال على جهازك. ابعت الصورة للعميل.');
+}
+
+function openSettings() {
+  $('shopName').value = state.settings.shopName;
+  $('shopPhone').value = state.settings.shopPhone;
+  $('extraMeasures').value = state.settings.extraMeasures.map(m => m.label).join('\n');
+  showError('settingsError', '');
+  $('settingsDialog').showModal();
+}
+function submitSettings(e) {
+  e.preventDefault();
+  const labels = [...new Set($('extraMeasures').value.split('\n').map(s => s.trim()).filter(Boolean))];
+  const extraMeasures = labels.map(label => state.settings.extraMeasures.find(m => m.label === label) || { key: 'x_' + id('M'), label });
+  if (!save({ settings: { ...state.settings, shopName: $('shopName').value.trim(), shopPhone: $('shopPhone').value.trim(), extraMeasures } })) return;
+  closeDialog($('settingsDialog'));
+  renderAll();
+  notify('تم حفظ الإعدادات.');
+}
+function renderBackupBanner() {
+  const last = Number(localStorage.getItem(BACKUP_KEY)) || 0, snooze = Number(localStorage.getItem(SNOOZE_KEY)) || 0;
+  const hasData = state.orders.length || state.customers.length || state.expenses.length;
+  const days = Math.floor((Date.now() - last) / 864e5);
+  $('backupBanner').hidden = !hasData || (last && days < 7) || Date.now() < snooze;
+  $('backupText').textContent = last ? 'آخر نسخة احتياطية من ' + money(days) + ' يوم. نزّل نسخة جديدة.' : 'لم تأخذ نسخة احتياطية بعد. لو اتمسحت بيانات المتصفح هتضيع الطلبات.';
+  $('lastBackupLabel').textContent = last ? 'آخر نسخة: ' + dateFmt(dateKey(new Date(last))) : 'لا توجد نسخة احتياطية بعد';
+}
+const blobToDataUrl = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
+const photoKeys = (orders, customers) => [...new Set(customers.map(c => c.photoId).concat(orders.flatMap(o => o.items.map(it => it.fabricPhotoId))).filter(Boolean))];
+async function exportBackup() {
+  try {
+    const photos = [];
+    for (const key of photoKeys(state.orders, state.customers)) { const blob = await getPhoto(key); if (blob) photos.push({ id: key, type: blob.type, data: await blobToDataUrl(blob) }); }
+    const data = { app: 'مدير الترزي', version: 4, exportedAt: new Date().toISOString(), ...state, photos };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = 'نسخة-مدير-الترزي-' + dateKey() + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    localStorage.setItem(BACKUP_KEY, String(Date.now()));
+    renderBackupBanner();
+    notify('تم تنزيل النسخة. احفظها على فلاشة أو أرسلها لنفسك.');
+  } catch { notify('تعذر تجهيز النسخة الاحتياطية. حاول مرة أخرى.'); }
+}
+const byId = (current, incoming) => [...new Map(current.concat(incoming).map(x => [x.id, x])).values()];
+async function importBackup(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const list = v => Array.isArray(v) ? v : [];
+    const orders = list(Array.isArray(data) ? data : data.orders).filter(o => o && o.id && o.name).map(upgradeOrder);
+    const customers = list(data.customers).filter(c => c && c.id && c.name);
+    const expenses = list(data.expenses).filter(x => x && x.id && x.date);
+    if (!orders.length && !customers.length && !expenses.length) throw new Error('empty');
+    if (!confirm('استيراد ' + orders.length + ' طلب و' + customers.length + ' ملف زبون؟ السجلات الموجودة بنفس المعرّف ستتحدث.')) return;
+    for (const p of list(data.photos)) if (p?.id && String(p.data).startsWith('data:image/')) await putPhoto(await (await fetch(p.data)).blob(), p.id);
+    const linked = linkOrders(byId(state.orders, orders), byId(state.customers, customers));
+    const incoming = data.settings || {};
+    const extra = [...new Map(list(incoming.extraMeasures).concat(state.settings.extraMeasures).filter(m => m?.key && m.label).map(m => [m.key, m])).values()];
+    const numbered = numberOrders(linked.orders, Math.max(state.settings.lastNo, Number(incoming.lastNo) || 0));
+    const settings = { ...state.settings, shopName: state.settings.shopName || incoming.shopName || '', shopPhone: state.settings.shopPhone || incoming.shopPhone || '', extraMeasures: extra, lastNo: numbered.lastNo };
+    if (save({ orders: numbered.orders, customers: linked.customers, expenses: byId(state.expenses, expenses), settings })) { renderAll(); notify('تم استيراد النسخة.'); }
+  } catch { notify('تعذر استيراد الملف. تأكد أنه نسخة احتياطية صادرة من التطبيق.'); }
+  finally { $('importFile').value = ''; }
+}
+
+const on = (elId, type, fn) => $(elId).addEventListener(type, fn);
+document.querySelectorAll('.nav-button').forEach(b => b.addEventListener('click', () => openView(b.dataset.view)));
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeDialog(b.closest('dialog'))));
+document.querySelectorAll('.backup-options button').forEach(b => b.addEventListener('click', () => b.closest('details').open = false));
+['addButton', 'emptyAddButton'].forEach(x => on(x, 'click', () => openOrderForm()));
+['addCustomerButton', 'emptyCustomerButton'].forEach(x => on(x, 'click', () => openCustomerForm()));
+
+['nameSearch', 'phoneSearch', 'quickSearch'].forEach(x => on(x, 'input', renderOrders));
+['customerNameSearch', 'customerPhoneSearch'].forEach(x => on(x, 'input', renderCustomers));
+on('statusFilter', 'change', renderOrders);
+on('dateFilters', 'click', e => {
+  const b = e.target.closest('button[data-date]'); if (!b) return;
+  dateFilter = b.dataset.date;
+  $('dateFilters').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  renderOrders();
+});
+on('clearSearch', 'click', () => {
+  ['nameSearch', 'phoneSearch', 'quickSearch'].forEach(x => $(x).value = '');
+  $('statusFilter').value = 'all';
+  $('dateFilters').querySelector('[data-date="all"]').click();
+});
+on('customerClearButton', 'click', () => { $('customerNameSearch').value = ''; $('customerPhoneSearch').value = ''; renderCustomers(); });
+
+on('ordersBody', 'click', e => {
+  const b = e.target.closest('button[data-action]'); if (!b) return;
+  const o = state.orders.find(x => x.id === b.dataset.id); if (!o) return;
+  if (b.dataset.action === 'details') openDetails(o);
+  if (b.dataset.action === 'whatsapp') sendWhatsapp(o);
+  if (b.dataset.action === 'edit') openOrderForm(o);
+  if (b.dataset.action === 'delete' && confirm('تحذف طلب ' + o.name + '؟ دفعاته ستخرج من التقرير الشهري.')) {
+    if (save({ orders: state.orders.filter(x => x.id !== o.id) })) { o.items.forEach(it => removePhoto(it.fabricPhotoId)); renderAll(); notify('تم حذف الطلب.'); }
+  }
+});
+on('customersBody', 'click', e => {
+  const b = e.target.closest('button[data-customer-action]'); if (!b) return;
+  const c = state.customers.find(x => x.id === b.dataset.id); if (!c) return;
+  if (b.dataset.customerAction === 'edit') openCustomerForm(c);
+  if (b.dataset.customerAction === 'order') { openView('ordersView'); openOrderForm(null, c); }
+  if (b.dataset.customerAction === 'delete' && confirm('حذف ملف ' + c.name + ' من قائمة الزباين؟ الطلبات القديمة ستبقى محفوظة.')) {
+    const orders = state.orders.map(o => o.customerId === c.id ? { ...o, customerId: '' } : o);
+    if (save({ orders, customers: state.customers.filter(x => x.id !== c.id) })) { removePhoto(c.photoId); renderAll(); notify('تم حذف ملف الزبون.'); }
+  }
+});
+
+on('orderForm', 'submit', submitOrder);
+on('customerSelect', 'change', () => { const c = state.customers.find(x => x.id === $('customerSelect').value); if (c) fillFromCustomer(c); });
+on('customerPhone', 'input', suggestByPhone);
+on('customerName', 'input', suggestByPhone);
+on('phoneMatches', 'click', e => { const c = state.customers.find(x => x.id === e.target.dataset.pick); if (c) fillFromCustomer(c); });
+on('addItem', 'click', () => { draftItems.push(emptyItem()); renderItems(); });
+on('addPayment', 'click', () => { draftPayments.push(emptyPayment()); renderPayments(); });
+const draftField = (list, e) => { const box = e.target.closest('[data-index]'); return box ? list[box.dataset.index] : null; };
+on('itemsList', 'input', e => { const it = draftField(draftItems, e), f = e.target.dataset.field; if (it && f && f !== 'photo') { it[f] = e.target.value; updateTotals(); } });
+on('itemsList', 'change', async e => {
+  const it = draftField(draftItems, e), file = e.target.files?.[0];
+  if (!it || e.target.dataset.field !== 'photo' || !file) return;
+  try { it.pendingPhoto = await compressPhoto(file); renderItems(); } catch { notify('تعذر فتح الصورة. اختر صورة بصيغة JPG أو PNG.'); }
+});
+on('itemsList', 'click', e => {
+  const action = e.target.dataset.itemAction, box = e.target.closest('[data-index]');
+  if (!action || !box) return;
+  const i = Number(box.dataset.index);
+  if (action === 'remove' && confirm('تحذف القطعة ' + (i + 1) + '؟')) { draftItems.splice(i, 1); renderItems(); }
+  if (action === 'clear-photo' && confirm('هل أنت متأكد من إزالة صورة القماش؟')) { draftItems[i].pendingPhoto = null; draftItems[i].fabricPhotoId = ''; renderItems(); }
+});
+on('paymentsList', 'input', e => { const p = draftField(draftPayments, e), f = e.target.dataset.field; if (p && f) { p[f] = e.target.value; updateTotals(); } });
+on('paymentsList', 'click', e => {
+  if (!e.target.closest('[data-payment-remove]')) return;
+  const i = Number(e.target.closest('[data-index]').dataset.index);
+  if (!parseNum(draftPayments[i].amount) || confirm('تحذف هذه الدفعة؟')) { draftPayments.splice(i, 1); renderPayments(); }
+});
+
+on('customerForm', 'submit', submitCustomer);
+on('profilePhotoInput', 'change', async e => {
+  const file = e.target.files?.[0]; if (!file) return;
+  try { customerPhoto = await compressPhoto(file); clearCustomerPhoto = false; setPreview($('profilePhotoPreview'), customerPhoto); } catch { notify('تعذر فتح الصورة. اختر صورة بصيغة JPG أو PNG.'); }
+});
+on('clearProfilePhoto', 'click', () => {
+  if (!$('profilePhotoPreview').src) return notify('لا توجد صورة لإزالتها.');
+  if (confirm('هل أنت متأكد من إزالة صورة الزبون؟')) { customerPhoto = null; clearCustomerPhoto = true; $('profilePhotoInput').value = ''; setPreview($('profilePhotoPreview'), null); }
+});
+
+const withDetails = fn => () => { const o = state.orders.find(x => x.id === detailsId); if (o) fn(o); };
+on('addQuickPayment', 'click', addQuickPayment);
+on('quickAmount', 'keydown', e => { if (e.key === 'Enter') addQuickPayment(); });
+on('detailsWhatsapp', 'click', withDetails(sendWhatsapp));
+on('detailsReceipt', 'click', withDetails(sendReceipt));
+on('detailsPrint', 'click', withDetails(printReceipt));
+
+on('reportMonth', 'change', renderReport);
+on('expenseForm', 'submit', addExpense);
+on('expensesBody', 'click', e => {
+  const key = e.target.dataset.expense;
+  if (key && confirm('تحذف هذا المصروف؟') && save({ expenses: state.expenses.filter(x => x.id !== key) })) renderReport();
+});
+
+on('settingsButton', 'click', openSettings);
+on('settingsForm', 'submit', submitSettings);
+on('exportButton', 'click', exportBackup);
+on('bannerBackup', 'click', exportBackup);
+on('bannerLater', 'click', () => { localStorage.setItem(SNOOZE_KEY, String(Date.now() + 864e5)); renderBackupBanner(); });
+on('importFile', 'change', e => { const f = e.target.files?.[0]; if (f) importBackup(f); });
+window.addEventListener('storage', () => { state = loadState(); renderAll(); });
+if ('serviceWorker' in navigator && location.protocol !== 'file:') window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+navigator.storage?.persist?.().catch(() => {});
+
+$('todayLabel').textContent = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+$('reportMonth').value = dateKey().slice(0, 7);
+$('expenseDate').value = dateKey();
+try { localStorage.removeItem('tailor_pin_v1'); } catch {}
+startupUpgrade();
+renderAll();
+
+/* ===== نظام تثبيت التطبيق (يظهر فور فتح الرابط) ===== */
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+function showInstallPromptUI() {
+  if (isStandalone || sessionStorage.getItem('hide_install_banner')) return;
+  $('installBanner').hidden = false;
+  $('installButton').hidden = false;
+}
+
+async function triggerInstall() {
+  if (deferredInstall) {
+    deferredInstall.prompt();
+    const { outcome } = await deferredInstall.userChoice;
+    if (outcome === 'accepted') {
+      $('installBanner').hidden = true;
+      $('installButton').hidden = true;
+    }
+    deferredInstall = null;
+  } else if (isIos) {
+    alert('لتثبيت التطبيق على الآيفون:\n1. اضغط على زر المشاركة (⍗) أسفل الشاشة.\n2. اختر «إضافة إلى الصفحة الرئيسية» (Add to Home Screen).');
+  } else {
+    alert('لتثبيت التطبيق على جهازك:\nاضغط على قائمة المتصفح (⋮) بالأعلى ثم اختر «تثبيت التطبيق» أو «الإضافة إلى الشاشة الرئيسية».');
+  }
+}
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  showInstallPromptUI();
+});
+
+window.addEventListener('appinstalled', () => {
+  $('installBanner').hidden = true;
+  $('installButton').hidden = true;
+  deferredInstall = null;
+  notify('تم تثبيت التطبيق بنجاح!');
+});
+
+on('installButton', 'click', triggerInstall);
+on('bannerInstallBtn', 'click', triggerInstall);
+on('dismissInstallBtn', 'click', () => {
+  $('installBanner').hidden = true;
+  sessionStorage.setItem('hide_install_banner', '1');
+});
+
+setTimeout(showInstallPromptUI, 600);
+
+/* ===== نظام الاشتراك والتفعيل (نسخة العميل المؤمنة) ===== */
+const DEVELOPER_PHONE = '201003935491'; // رقم واتساب المطوّر بصيغة دولية
+const SUB_KEY = 'tailor_subscription_v1';
+const TRIAL_DAYS = 7;
+const TRIAL_META_ID = 'trial_start';
+/* المفتاح العام فقط. التطبيق بيتحقق من الأكواد، ومش شايل أي سر يخليه يولّد كود. */
+const ACTIVATION_PUBLIC_KEY = { kty: 'EC', crv: 'P-256', x: 'OZ_8zLqEmJlDln-eC4hAcUoVR2CK5kXLTNttgOk_Rbs', y: 'Z6HKhc63FBtEDbKvaIStxjxo0_HRguMnhCz5wdaoi20' };
+const KEY_SIG_BYTES = 64;
+
+function getDeviceId() {
+  let devId = localStorage.getItem('tailor_device_id');
+  if (!devId) {
+    devId = 'DEV-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+    localStorage.setItem('tailor_device_id', devId);
+  }
+  return devId;
+}
+
+/* ===== التحقق من كود التفعيل TM2 ===== */
+const subtleCrypto = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto.subtle : null;
+let activationPublicKeyPromise = null;
+function activationPublicKey() {
+  if (!subtleCrypto) return Promise.reject(new Error('no-webcrypto'));
+  return activationPublicKeyPromise || (activationPublicKeyPromise = subtleCrypto.importKey('jwk', ACTIVATION_PUBLIC_KEY, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']));
+}
+function b64urlBytes(v) {
+  const s = String(v).replace(/-/g, '+').replace(/_/g, '/'), pad = s.length % 4 ? '='.repeat(4 - s.length % 4) : '';
+  const bin = atob(s + pad), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+const cleanKey = v => String(v || '').replace(/\s+/g, '');
+const isTm2 = key => /^TM2-/i.test(String(key || '').trim());
+
+/* يرجّع تاريخ الانتهاء لو الكود سليم وبيخص الجهاز ده، وإلا null */
+async function verifyActivation(deviceId, key) {
+  const parts = /^TM2-([0-9A-Z]{8,12})-(.+)$/i.exec(cleanKey(key));
+  if (!parts) return null;
+  const exp = parseInt(parts[1], 36);
+  if (!Number.isFinite(exp) || exp <= 0) return null;
+  let sig;
+  try { sig = b64urlBytes(parts[2]); } catch { return null; }
+  if (sig.length !== KEY_SIG_BYTES) return null;
+  try {
+    const pub = await activationPublicKey();
+    const ok = await subtleCrypto.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, new TextEncoder().encode(`TM2|${deviceId}|${exp}`));
+    return ok ? exp : null;
+  } catch { return null; }
+}
+
+/* الكود القديم TM-<exp>-<sig> مبقى التطبيق يقدر يتحقق منه بعد شيل السر المشترك،
+   فبنسيبه شغال للجهاز اللي كان مفعّل بيه قبل التحديث، وبنسجّل تاريخ انتهائه مرة واحدة. */
+function legacyKeyExpiry(key) {
+  const m = /^TM-([0-9A-Z]+)-([0-9A-Z]{4,})$/i.exec(cleanKey(key));
+  if (!m) return 0;
+  const exp = parseInt(m[1], 36);
+  return Number.isFinite(exp) && exp > 0 ? exp : 0;
+}
+
+/* ===== حماية الفترة التجريبية (localStorage + IndexedDB) ===== */
+function idbMeta(mode, work) {
+  return db().then(d => new Promise((resolve, reject) => {
+    if (!d.objectStoreNames.contains('meta')) return resolve(undefined);
+    const tx = d.transaction('meta', mode), req = work(tx.objectStore('meta'));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  }));
+}
+const getMeta = k => idbMeta('readonly', s => s.get(k)).then(r => (r ? r.value : undefined)).catch(() => undefined);
+const setMeta = (k, v) => idbMeta('readwrite', s => s.put({ id: k, value: v })).catch(() => {});
+
+let subState = { sub: null, start: 0, ready: null };
+/* يقرأ حالة الاشتراك مرة واحدة، ويثبّت أقدم بداية تجربة معروفة في المكانين */
+function loadSubscription() {
+  if (subState.ready) return subState.ready;
+  subState.ready = (async () => {
+    let sub = readJson(SUB_KEY, null);
+    if (!sub || typeof sub !== 'object' || Array.isArray(sub)) sub = {};
+    const now = Date.now(), limit = now + 864e5;
+    const fromLocal = Number(sub.trialStart) || 0;
+    const fromDb = Number(await getMeta(TRIAL_META_ID)) || 0;
+    const known = [fromLocal, fromDb].filter(v => v > 0 && v <= limit);
+    const start = known.length ? Math.min(...known) : now;
+    let changed = false;
+    if (Number(sub.trialStart) !== start) { sub.trialStart = start; changed = true; }
+    if (sub.key && !isTm2(sub.key) && !Number(sub.legacyExp)) {
+      const exp = legacyKeyExpiry(sub.key);
+      if (exp) { sub.legacyExp = exp; changed = true; }
+    }
+    if (changed) { try { localStorage.setItem(SUB_KEY, JSON.stringify(sub)); } catch {} }
+    if (fromDb !== start) setMeta(TRIAL_META_ID, start);
+    subState.sub = sub;
+    subState.start = start;
+    return sub;
+  })();
+  return subState.ready;
+}
+
+async function getSubscriptionState() {
+  const devId = getDeviceId();
+  const sub = await loadSubscription();
+  const now = Date.now(), key = String(sub.key || '').trim();
+  if (key) {
+    const exp = isTm2(key) ? await verifyActivation(devId, key) : (Number(sub.legacyExp) || 0);
+    if (exp && exp > now) {
+      const daysLeft = Math.ceil((exp - now) / 864e5);
+      return { valid: true, type: 'paid', daysLeft, exp };
+    }
+  }
+  const trialEnd = (Number(sub.trialStart) || subState.start || now) + (TRIAL_DAYS * 864e5);
+  if (now < trialEnd) {
+    const daysLeft = Math.ceil((trialEnd - now) / 864e5);
+    return { valid: true, type: 'trial', daysLeft, exp: trialEnd };
+  }
+  return { valid: false, type: 'expired', daysLeft: 0 };
+}
+
+async function openSubscriptionModal(forceLock = false) {
+  const status = await getSubscriptionState();
+  const devId = getDeviceId();
+  $('deviceIdDisplay').textContent = devId;
+  showError('subError', '');
+  $('activationKeyInput').value = '';
+
+  const box = $('subStatusBox');
+  if (status.valid) {
+    box.className = 'sub-status-box active';
+    box.textContent = status.type === 'trial'
+      ? `فترة تجريبية مجانية — متبقي ${money(status.daysLeft)} يوم`
+      : (status.daysLeft > 3000 ? 'اشتراك مفعل (مدى الحياة)' : `اشتراك مفعل — متبقي ${money(status.daysLeft)} يوم`);
+    $('subCloseBtn').hidden = false;
+  } else {
+    box.className = 'sub-status-box expired';
+    box.textContent = 'انتهت الفترة التجريبية. يرجى إدخال كود التفعيل للمتابعة.';
+    $('subCloseBtn').hidden = true;
+  }
+
+  const dlg = $('subDialog');
+  if (!dlg.open) dlg.showModal();
+  if (forceLock) {
+    dlg.addEventListener('cancel', e => e.preventDefault());
+  }
+}
+
+on('subStatusBtn', 'click', () => openSubscriptionModal(false));
+
+on('copyDeviceIdBtn', 'click', () => {
+  navigator.clipboard?.writeText(getDeviceId());
+  notify('تم نسخ رقم الجهاز.');
+});
+
+on('whatsappSubBtn', 'click', () => {
+  const msg = `السلام عليكم، أرغب في تفعيل اشتراك تطبيق «مدير الترزي».\nرقم جهازي هو: ${getDeviceId()}`;
+  window.open(`https://wa.me/${DEVELOPER_PHONE}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+});
+
+on('pasteKeyBtn', 'click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text || !text.trim()) return notify('الحافظة فاضية. انسخ الكود الأول.');
+    $('activationKeyInput').value = text.trim();
+    showError('subError', '');
+  } catch { notify('مقدرتش أقرا الحافظة. الصق الكود في الخانة يدويًا.'); }
+});
+
+on('subForm', 'submit', async e => {
+  e.preventDefault();
+  const key = cleanKey($('activationKeyInput').value);
+  const devId = getDeviceId();
+  if (!key) return showError('subError', 'اكتب كود التفعيل الأول.');
+  if (/^TM-/i.test(key)) return showError('subError', 'الكود ده من النظام القديم ومبقى يتحقق هنا. اطلب كود جديد من المطور.');
+  const exp = await verifyActivation(devId, key);
+  if (!exp) return showError('subError', subtleCrypto ? 'كود التفعيل غير صحيح أو لا يطابق رقم هذا الجهاز.' : 'المتصفح لا يقدر يتحقق من الكود على العنوان الحالي. افتح التطبيق من localhost أو من النسخة المثبتة.');
+  if (exp <= Date.now()) return showError('subError', 'هذا الكود منتهي الصلاحية.');
+  const sub = await loadSubscription();
+  sub.key = key;
+  delete sub.legacyExp;
+  try { localStorage.setItem(SUB_KEY, JSON.stringify(sub)); } catch {}
+  closeDialog($('subDialog'));
+  notify('تم تفعيل الاشتراك بنجاح!');
+});
+
+// فحص الاشتراك عند فتح التطبيق
+getSubscriptionState().then(status => {
+  if (!status.valid) openSubscriptionModal(true);
+}).catch(() => {});
+})();

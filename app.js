@@ -4,8 +4,9 @@
 /* ===== التخزين ===== */
 const KEYS = { orders: 'galabeya_orders_v1', customers: 'tailor_customers_v1', expenses: 'tailor_expenses_v1', settings: 'tailor_settings_v1' };
 const BACKUP_KEY = 'tailor_last_backup', SNOOZE_KEY = 'tailor_backup_snooze', SAFETY_KEY = 'tailor_before_v4';
-const BASE_MEASURES = [['length', 'الطول'], ['shoulder', 'الكتف'], ['chest', 'الصدر'], ['waist', 'الوسط'], ['sleeve', 'الكم'], ['neck', 'الرقبة'], ['sideLength', 'الطول الجانبي']];
-const DEFAULT_SETTINGS = { shopName: '', shopPhone: '', lastNo: 0, extraMeasures: [{ key: 'x_hem', label: 'وسع الذيل' }, { key: 'x_cuff', label: 'الأسورة' }] };
+/* v17: مقاسات الخياط بترتيبها وأسمائها اللي طلبها. المفاتيح القديمة اتسابت زي ما هي عشان القيم المحفوظة متضيعش */
+const BASE_MEASURES = [['chest', 'الصدر'], ['neck', 'القب'], ['armhole', 'التقويرة'], ['sleeveWidth', 'وسع الكم'], ['hem', 'وسع الديل'], ['sleeve', 'طول الكم'], ['length', 'الطول صافي'], ['waist', 'البدن'], ['shoulder', 'الكتف'], ['belly', 'كرش'], ['pocket', 'الخزنة']];
+const DEFAULT_SETTINGS = { shopName: '', shopPhone: '', lastNo: 0, extraMeasures: [{ key: 'sideLength', label: 'الطول الجانبي' }, { key: 'x_cuff', label: 'الأسورة' }] };
 
 const $ = id => document.getElementById(id);
 function readJson(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; } }
@@ -93,6 +94,30 @@ function findCustomer(name, phone, list = state.customers) {
 }
 const isDuplicate = (c, list) => list.some(x => x.id !== c.id && norm(x.name) === norm(c.name) && phoneKey(x.phone) === phoneKey(c.phone));
 const pickMeasures = src => Object.fromEntries(measures().map(([k]) => [k, String(src[k] ?? '')]));
+/* v17: «وسع الذيل» القديم بقى «وسع الديل». بننقل القيمة لمكانها الجديد ونسيب القديمة زي ما هي (مفيش حاجة بتتمسح) */
+const MEASURE_ALIASES = [['hem', 'x_hem']];
+function migrateMeasures(rec) {
+  if (!rec) return rec;
+  let out = rec;
+  for (const [to, from] of MEASURE_ALIASES) {
+    if (!String(out[to] ?? '').trim() && String(out[from] ?? '').trim()) out = { ...out, [to]: out[from] };
+  }
+  return out;
+}
+function migrateMeasureSettings(extra) {
+  const list = (Array.isArray(extra) ? extra : []).filter(m => m && m.key && m.label && m.key !== 'x_hem');
+  if (!list.some(m => m.key === 'sideLength')) list.unshift({ key: 'sideLength', label: 'الطول الجانبي' });
+  return list;
+}
+/* v18: رقم «الكم» القديم مكانه «وسع الكم» مش «طول الكم». بننقله مرة واحدة لكل جهاز */
+const SLEEVE_FIX_KEY = 'tailor_sleeve_map_v18';
+const BACKUP_VERSION = 5;
+function moveSleeveToWidth(rec) {
+  if (!rec) return rec;
+  const width = String(rec.sleeveWidth ?? '').trim(), sleeve = String(rec.sleeve ?? '').trim();
+  if (width || !sleeve) return rec;
+  return { ...rec, sleeveWidth: rec.sleeve, sleeve: '' };
+}
 function newCustomer(source) {
   const now = new Date().toISOString();
   return { id: id('CUS'), name: source.name || '', phone: source.phone || '', ...pickMeasures(source), notes: '', photoId: '', createdAt: now, updatedAt: now };
@@ -110,11 +135,18 @@ function linkOrders(orders, customers) {
 
 function startupUpgrade() {
   const needs = state.orders.some(o => !Array.isArray(o.items) || !Array.isArray(o.payments) || !o.no || o.customerId === undefined);
-  if (!needs) return;
+  const sleeveFix = !localStorage.getItem(SLEEVE_FIX_KEY);
+  const ordersFixed = state.orders.map(o => { const m = migrateMeasures(upgradeOrder(o)); return sleeveFix ? moveSleeveToWidth(m) : m; });
+  const customersFixed = state.customers.map(c => sleeveFix ? moveSleeveToWidth(migrateMeasures(c)) : migrateMeasures(c));
+  const extraFixed = migrateMeasureSettings(state.settings.extraMeasures);
+  const changed = needs || JSON.stringify(ordersFixed) !== JSON.stringify(state.orders) || JSON.stringify(customersFixed) !== JSON.stringify(state.customers) || JSON.stringify(extraFixed) !== JSON.stringify(state.settings.extraMeasures);
+  if (!changed) { if (sleeveFix) { try { localStorage.setItem(SLEEVE_FIX_KEY, '1'); } catch {} } return; }
   try { if (!localStorage.getItem(SAFETY_KEY)) localStorage.setItem(SAFETY_KEY, JSON.stringify({ orders: state.orders, customers: state.customers })); } catch {}
-  const linked = linkOrders(state.orders.map(upgradeOrder), state.customers);
+  const linked = linkOrders(ordersFixed, customersFixed);
   const numbered = numberOrders(linked.orders, state.settings.lastNo);
-  save({ orders: numbered.orders, customers: linked.customers, settings: { ...state.settings, lastNo: numbered.lastNo } });
+  if (save({ orders: numbered.orders, customers: linked.customers, settings: { ...state.settings, lastNo: numbered.lastNo, extraMeasures: extraFixed } })) {
+    try { localStorage.setItem(SLEEVE_FIX_KEY, '1'); } catch {}
+  }
 }
 
 let photoDb = null;
@@ -724,7 +756,7 @@ async function exportBackup() {
   try {
     const photos = [];
     for (const key of photoKeys(state.orders, state.customers)) { const blob = await getPhoto(key); if (blob) photos.push({ id: key, type: blob.type, data: await blobToDataUrl(blob) }); }
-    const data = { app: 'مدير الترزي', version: 4, exportedAt: new Date().toISOString(), ...state, photos };
+    const data = { app: 'مدير الترزي', version: BACKUP_VERSION, exportedAt: new Date().toISOString(), ...state, photos };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     a.download = 'نسخة-مدير-الترزي-' + dateKey() + '.json';
@@ -740,15 +772,17 @@ async function importBackup(file) {
   try {
     const data = JSON.parse(await file.text());
     const list = v => Array.isArray(v) ? v : [];
-    const orders = list(Array.isArray(data) ? data : data.orders).filter(o => o && o.id && o.name).map(upgradeOrder);
-    const customers = list(data.customers).filter(c => c && c.id && c.name);
+    const oldBackup = (Number(data.version) || 0) < BACKUP_VERSION;
+    const fixIncoming = rec => oldBackup ? moveSleeveToWidth(rec) : rec;
+    const orders = list(Array.isArray(data) ? data : data.orders).filter(o => o && o.id && o.name).map(o => fixIncoming(migrateMeasures(upgradeOrder(o))));
+    const customers = list(data.customers).filter(c => c && c.id && c.name).map(c => fixIncoming(migrateMeasures(c)));
     const expenses = list(data.expenses).filter(x => x && x.id && x.date);
     if (!orders.length && !customers.length && !expenses.length) throw new Error('empty');
     if (!confirm('استيراد ' + orders.length + ' طلب و' + customers.length + ' ملف زبون؟ السجلات الموجودة بنفس المعرّف ستتحدث.')) return;
     for (const p of list(data.photos)) if (p?.id && String(p.data).startsWith('data:image/')) await putPhoto(await (await fetch(p.data)).blob(), p.id);
     const linked = linkOrders(byId(state.orders, orders), byId(state.customers, customers));
     const incoming = data.settings || {};
-    const extra = [...new Map(list(incoming.extraMeasures).concat(state.settings.extraMeasures).filter(m => m?.key && m.label).map(m => [m.key, m])).values()];
+    const extra = migrateMeasureSettings([...new Map(list(incoming.extraMeasures).concat(state.settings.extraMeasures).filter(m => m?.key && m.label).map(m => [m.key, m])).values()]);
     const numbered = numberOrders(linked.orders, Math.max(state.settings.lastNo, Number(incoming.lastNo) || 0));
     const settings = { ...state.settings, shopName: state.settings.shopName || incoming.shopName || '', shopPhone: state.settings.shopPhone || incoming.shopPhone || '', extraMeasures: extra, lastNo: numbered.lastNo };
     if (save({ orders: numbered.orders, customers: linked.customers, expenses: byId(state.expenses, expenses), settings })) { renderAll(); notify('تم استيراد النسخة.'); }

@@ -66,11 +66,12 @@ const pieces = o => o.items.reduce((a, it) => a + (Number(it.qty) || 1), 0);
 const isOverdue = o => !!o.delivery && o.delivery < dateKey() && o.status !== 'تم التسليم';
 
 function upgradeOrder(o) {
-  if (Array.isArray(o.items) && Array.isArray(o.payments)) return o;
+  const fixItems = list => list.map(it => { const { fabricPhotoId, pendingPhotos, ...rest } = it; return { ...rest, photoIds: itemPhotoIds(it) }; });
+  if (Array.isArray(o.items) && Array.isArray(o.payments)) return { ...o, items: fixItems(o.items) };
   const { style, fabric, fabricPhotoId, price, deposit, ...rest } = o;
   return {
     ...rest,
-    items: Array.isArray(o.items) ? o.items : [{ id: id('ITM'), qty: 1, style: style || '', fabric: fabric || '', fabricPhotoId: fabricPhotoId || '', price: Number(price) || 0 }],
+    items: Array.isArray(o.items) ? fixItems(o.items) : [{ id: id('ITM'), qty: 1, style: style || '', fabric: fabric || '', photoIds: fabricPhotoId ? [fabricPhotoId] : [], price: Number(price) || 0 }],
     payments: Array.isArray(o.payments) ? o.payments : (Number(deposit) > 0 ? [{ id: id('PAY'), date: o.orderDate || String(o.updatedAt || '').slice(0, 10) || dateKey(), amount: Number(deposit), note: 'عربون' }] : [])
   };
 }
@@ -284,8 +285,10 @@ function addExpense(e) {
   }
 }
 
-const emptyItem = () => ({ id: id('ITM'), qty: '1', price: '', style: '', fabric: '', fabricPhotoId: '', pendingPhoto: null });
-const emptyPayment = (note = '') => ({ id: id('PAY'), date: dateKey(), amount: '', note });
+/* كل قطعة ليها صورها: photoIds = الصور المحفوظة، pendingPhotos = صور لسه متحفظتش */
+const emptyItem = () => ({ id: id('ITM'), qty: '1', price: '', style: '', fabric: '', photoIds: [], pendingPhotos: [] });
+const emptyPayment = () => ({ id: id('PAY'), date: dateKey(), amount: '', note: '' });
+const itemPhotoIds = it => Array.isArray(it && it.photoIds) ? it.photoIds.filter(Boolean) : (it && it.fabricPhotoId ? [it.fabricPhotoId] : []);
 
 function measureInputs(container, prefix, values = {}) {
   container.innerHTML = measures().map(([k, l]) => '<label>' + esc(l) + '<input id="' + prefix + esc(k) + '" inputmode="decimal" autocomplete="off" value="' + esc(values[k] ?? '') + '"></label>').join('');
@@ -299,22 +302,36 @@ function readMeasures(prefix, errorId) {
   }
   return out;
 }
+function itemPhotoBox(it, i) {
+  const saved = itemPhotoIds(it), pending = it.pendingPhotos || [], total = saved.length + pending.length;
+  const thumb = (kind, j) => '<figure class="item-thumb" hidden><img class="form-photo-preview" data-photo="' + kind + ':' + j + '" alt="صورة القطعة"><button type="button" class="thumb-remove" data-item-action="remove-photo" data-photo-kind="' + kind + '" data-photo-index="' + j + '" aria-label="إزالة الصورة">×</button></figure>';
+  return '<div class="item-photos"><div class="item-photos-head"><strong>صور القطعة</strong><span class="image-note">' + (total ? money(total) + ' صورة' : 'تقدر تضيف صورة أو أكتر للقطعة دي') + '</span></div>' +
+    '<div class="photo-strip">' + saved.map((_, j) => thumb('saved', j)).join('') + pending.map((_, j) => thumb('pending', j)).join('') + '</div>' +
+    '<div class="image-picker"><label class="button button-outline">＋ إضافة صورة<input type="file" accept="image/*" multiple data-field="photo" hidden></label></div></div>';
+}
 function renderItems() {
   $('itemsList').innerHTML = draftItems.map((it, i) =>
     '<div class="item-card" data-index="' + i + '"><div class="item-head"><div class="item-head-info"><strong>القطعة ' + money(i + 1) + '</strong><span class="item-subtotal">المجموع: <b data-subtotal="' + i + '">٠</b></span></div>' + (draftItems.length > 1 ? '<button type="button" class="small-action" data-item-action="remove">حذف القطعة</button>' : '') + '</div>' +
     '<div class="form-grid two"><label>العدد<input data-field="qty" inputmode="numeric" value="' + esc(it.qty) + '"></label><label>سعر القطعة الواحدة<input data-field="price" inputmode="decimal" value="' + esc(it.price) + '"></label>' +
     '<label>التفصيلة<input data-field="style" maxlength="200" placeholder="مثال: ياقة واقفة، تطريز" value="' + esc(it.style) + '"></label><label>القماش<input data-field="fabric" maxlength="120" placeholder="النوع أو اللون" value="' + esc(it.fabric) + '"></label></div>' +
-    '<div class="image-picker"><label class="button button-outline">صورة القماش<input type="file" accept="image/*" data-field="photo" hidden></label>' + (it.pendingPhoto || it.fabricPhotoId ? '<button type="button" class="button button-danger" data-item-action="clear-photo">إزالة الصورة</button>' : '') + '<img class="form-photo-preview" alt="معاينة صورة القماش" hidden></div></div>'
+    itemPhotoBox(it, i) + '</div>'
   ).join('');
   draftItems.forEach((it, i) => {
-    const img = $('itemsList').children[i].querySelector('img');
-    if (it.pendingPhoto) setPreview(img, it.pendingPhoto); else loadPreview(it.fabricPhotoId, img);
+    const card = $('itemsList').children[i];
+    if (!card) return;
+    const saved = itemPhotoIds(it), pending = it.pendingPhotos || [];
+    card.querySelectorAll('img[data-photo]').forEach(img => {
+      const [kind, j] = img.dataset.photo.split(':');
+      const reveal = () => { const fig = img.closest('figure'); if (fig) fig.hidden = false; };
+      if (kind === 'pending') { setPreview(img, pending[Number(j)]); reveal(); }
+      else loadPreview(saved[Number(j)], img).then(reveal);
+    });
   });
   updateTotals();
 }
 function renderPayments() {
   $('paymentsList').innerHTML = draftPayments.map((p, i) =>
-    '<div class="payment-row" data-index="' + i + '"><label>المبلغ<input data-field="amount" inputmode="decimal" value="' + esc(p.amount) + '"></label><label>التاريخ<input data-field="date" type="date" value="' + esc(p.date) + '"></label><label>ملاحظة<input data-field="note" maxlength="80" value="' + esc(p.note) + '"></label><button type="button" class="icon-button" data-payment-remove aria-label="حذف الدفعة">×</button></div>'
+    '<div class="payment-row" data-index="' + i + '"><label>عربون<input data-field="amount" inputmode="decimal" value="' + esc(p.amount) + '"></label><label>التاريخ<input data-field="date" type="date" value="' + esc(p.date) + '"></label><button type="button" class="icon-button" data-payment-remove aria-label="حذف الدفعة">×</button></div>'
   ).join('');
   updateTotals();
 }
@@ -344,7 +361,6 @@ function fillFromCustomer(c) {
   $('customerName').value = c.name || '';
   $('customerPhone').value = c.phone || '';
   measures().forEach(([k]) => $(k).value = c[k] ?? '');
-  $('updateCustomerMeasurements').checked = false;
   $('phoneMatches').innerHTML = '';
 }
 function suggestByPhone() {
@@ -365,8 +381,8 @@ function openOrderForm(order = null, customer = null) {
   $('status').value = order?.status || 'قيد التنفيذ';
   $('notes').value = order?.notes || '';
   if (order) { $('customerName').value = order.name || ''; $('customerPhone').value = order.phone || ''; }
-  draftItems = order ? order.items.map(it => ({ ...emptyItem(), ...it, qty: String(it.qty || 1), price: String(it.price || '') })) : [emptyItem()];
-  draftPayments = order ? order.payments.map(p => ({ ...p, amount: String(p.amount), note: p.note || '' })) : [emptyPayment('عربون')];
+  draftItems = order ? order.items.map(it => ({ ...emptyItem(), ...it, qty: String(it.qty || 1), price: String(it.price || ''), photoIds: itemPhotoIds(it), pendingPhotos: [] })) : [emptyItem()];
+  draftPayments = order ? order.payments.map(p => ({ ...p, amount: String(p.amount), note: p.note || '' })) : [emptyPayment()];
   renderItems(); renderPayments();
   if (customer) fillFromCustomer(customer);
   $('orderDialog').showModal();
@@ -391,18 +407,20 @@ async function submitOrder(e) {
   if (paid > total) return showError('formError', 'المدفوع أكبر من إجمالي السعر. راجع المبالغ.');
 
   const previous = state.orders.find(o => o.id === $('orderId').value);
-  const update = $('updateCustomerMeasurements').checked;
   const selected = state.customers.find(c => c.id === $('customerSelect').value);
   const sameAsBefore = previous && norm(previous.name) === norm(name);
-  let customers = state.customers.slice(), profile = null;
-  if (selected && (update || norm(selected.name) === norm(name) || (sameAsBefore && previous.customerId === selected.id))) profile = selected;
-  else profile = findCustomer(name, phone);
-  const keepUnlinked = !profile && !update && sameAsBefore && previous.customerId === '' && phoneKey(previous.phone) === phoneKey(phone);
-  if (profile && update) {
-    const updated = { ...profile, name, phone, ...values, updatedAt: new Date().toISOString() };
+  /* ملف الزبون بيتحفظ تلقائيًا مع كل طلب، من غير أي اختيار: الاسم والموبايل والمقاسات */
+  const useSelected = selected && (norm(selected.name) === norm(name) || (sameAsBefore && previous.customerId === selected.id));
+  let customers = state.customers.slice(), profile = useSelected ? selected : findCustomer(name, phone);
+  const keepUnlinked = !profile && sameAsBefore && previous.customerId === '' && phoneKey(previous.phone) === phoneKey(phone);
+  if (profile) {
+    /* المقاس اللي اتساب فاضي في الطلب مش بيمسح المقاس القديم المحفوظ */
+    const filled = { ...values };
+    measures().forEach(([k]) => { if (String(filled[k] ?? '').trim() === '') filled[k] = profile[k] ?? ''; });
+    const updated = { ...profile, name, phone, ...filled, updatedAt: new Date().toISOString() };
     if (isDuplicate(updated, customers)) return showError('formError', 'يوجد ملف زبون آخر بنفس الاسم والرقم.');
     customers = customers.map(c => c.id === profile.id ? updated : c);
-  } else if (!profile && !keepUnlinked) {
+  } else if (!keepUnlinked) {
     profile = newCustomer({ name, phone, ...values });
     customers.push(profile);
   }
@@ -413,9 +431,10 @@ async function submitOrder(e) {
   try {
     const items = [];
     for (const it of draftItems) {
-      const { pendingPhoto, ...item } = it;
-      if (pendingPhoto) { item.fabricPhotoId = await putPhoto(pendingPhoto); added.push(item.fabricPhotoId); }
-      items.push({ ...item, qty: parseNum(it.qty), price: parseNum(it.price) || 0, style: it.style.trim(), fabric: it.fabric.trim() });
+      const { pendingPhotos, ...item } = it;
+      const ids = itemPhotoIds(it).slice();
+      for (const blob of pendingPhotos || []) { const key = await putPhoto(blob); ids.push(key); added.push(key); }
+      items.push({ ...item, photoIds: ids, qty: parseNum(it.qty), price: parseNum(it.price) || 0, style: it.style.trim(), fabric: it.fabric.trim() });
     }
     const status = $('status').value;
     const no = previous?.no || state.settings.lastNo + 1;
@@ -428,8 +447,8 @@ async function submitOrder(e) {
     };
     const orders = previous ? state.orders.map(o => o.id === value.id ? value : o) : state.orders.concat(value);
     if (save({ orders, customers, settings: { ...state.settings, lastNo: Math.max(state.settings.lastNo, no) } })) {
-      const kept = new Set(items.map(it => it.fabricPhotoId));
-      previous?.items.forEach(it => { if (!kept.has(it.fabricPhotoId)) removePhoto(it.fabricPhotoId); });
+      const kept = new Set(items.flatMap(it => it.photoIds));
+      previous?.items.forEach(it => itemPhotoIds(it).forEach(k => { if (!kept.has(k)) removePhoto(k); }));
       closeDialog($('orderDialog'));
       renderAll();
       notify(previous ? 'تم تعديل الطلب.' : 'تم حفظ الطلب رقم ' + money(no) + '.');
@@ -492,15 +511,18 @@ function renderDetails() {
   $('detailsTitle').textContent = 'طلب #' + money(o.no) + ' · ' + o.name;
   const fields = [['رقم الموبايل', o.phone], ['الحالة', o.status + (isOverdue(o) ? ' (متأخر)' : '')], ['تاريخ الطلب', dateFmt(o.orderDate)], ['موعد التسليم', dateFmt(o.delivery)], ...measures().map(([k, l]) => [l, o[k]]), ['ملاحظات', o.notes]];
   $('detailsContent').innerHTML = fields.map(([l, v]) => '<div class="detail-item"><span class="detail-label">' + esc(l) + '</span><span class="detail-value">' + esc(v || '—') + '</span></div>').join('');
-  $('detailsItems').innerHTML = o.items.map((it, i) => '<div class="item-card"><strong>' + money(it.qty || 1) + ' × ' + esc(it.style || 'جلابية') + '</strong><span>' + esc(it.fabric || 'القماش غير محدد') + ' — ' + money(it.price) + ' للقطعة</span><img class="form-photo-preview" data-item="' + i + '" alt="صورة القماش" hidden></div>').join('');
-  o.items.forEach((it, i) => {
-    if (!it.fabricPhotoId) return;
-    getPhoto(it.fabricPhotoId).then(blob => {
-      const img = $('detailsItems').querySelector('[data-item="' + i + '"]');
+  $('detailsItems').innerHTML = o.items.map((it, i) => {
+    const ids = itemPhotoIds(it);
+    return '<div class="item-card"><strong>' + money(it.qty || 1) + ' × ' + esc(it.style || 'جلابية') + '</strong><span>' + esc(it.fabric || 'القماش غير محدد') + ' — ' + money(it.price) + ' للقطعة</span>' +
+      (ids.length ? '<div class="photo-strip">' + ids.map((_, j) => '<figure class="item-thumb"><img class="form-photo-preview" data-item="' + i + '" data-slot="' + j + '" alt="صورة القطعة" hidden></figure>').join('') + '</div>' : '') + '</div>';
+  }).join('');
+  o.items.forEach((it, i) => itemPhotoIds(it).forEach((key, j) => {
+    getPhoto(key).then(blob => {
+      const img = $('detailsItems').querySelector('[data-item="' + i + '"][data-slot="' + j + '"]');
       if (!blob || !img || detailsId !== o.id) return;
       const u = URL.createObjectURL(blob); detailsUrls.push(u); img.src = u; img.hidden = false;
     }).catch(() => {});
-  });
+  }));
   $('detailsPayments').innerHTML = o.payments.map(p => '<li><span>' + dateFmt(p.date) + (p.note ? ' · ' + esc(p.note) : '') + '</span><b>' + money(p.amount) + '</b></li>').join('') || '<li><span>لا توجد دفعات بعد.</span></li>';
   $('detailsTotals').textContent = 'الإجمالي: ' + money(orderTotal(o)) + ' · المدفوع: ' + money(orderPaid(o)) + ' · المتبقي: ' + money(orderRemain(o));
   $('quickPayment').hidden = orderRemain(o) <= 0;
@@ -697,7 +719,7 @@ function renderBackupBanner() {
   $('lastBackupLabel').textContent = last ? 'آخر نسخة: ' + dateFmt(dateKey(new Date(last))) : 'لا توجد نسخة احتياطية بعد';
 }
 const blobToDataUrl = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
-const photoKeys = (orders, customers) => [...new Set(customers.map(c => c.photoId).concat(orders.flatMap(o => o.items.map(it => it.fabricPhotoId))).filter(Boolean))];
+const photoKeys = (orders, customers) => [...new Set(customers.map(c => c.photoId).concat(orders.flatMap(o => o.items.flatMap(it => itemPhotoIds(it)))).filter(Boolean))];
 async function exportBackup() {
   try {
     const photos = [];
@@ -764,7 +786,7 @@ on('ordersBody', 'click', e => {
   if (b.dataset.action === 'whatsapp') sendWhatsapp(o);
   if (b.dataset.action === 'edit') openOrderForm(o);
   if (b.dataset.action === 'delete' && confirm('تحذف طلب ' + o.name + '؟ دفعاته ستخرج من التقرير الشهري.')) {
-    if (save({ orders: state.orders.filter(x => x.id !== o.id) })) { o.items.forEach(it => removePhoto(it.fabricPhotoId)); renderAll(); notify('تم حذف الطلب.'); }
+    if (save({ orders: state.orders.filter(x => x.id !== o.id) })) { o.items.forEach(it => itemPhotoIds(it).forEach(removePhoto)); renderAll(); notify('تم حذف الطلب.'); }
   }
 });
 on('customersBody', 'click', e => {
@@ -788,16 +810,24 @@ on('addPayment', 'click', () => { draftPayments.push(emptyPayment()); renderPaym
 const draftField = (list, e) => { const box = e.target.closest('[data-index]'); return box ? list[box.dataset.index] : null; };
 on('itemsList', 'input', e => { const it = draftField(draftItems, e), f = e.target.dataset.field; if (it && f && f !== 'photo') { it[f] = e.target.value; updateTotals(); } });
 on('itemsList', 'change', async e => {
-  const it = draftField(draftItems, e), file = e.target.files?.[0];
-  if (!it || e.target.dataset.field !== 'photo' || !file) return;
-  try { it.pendingPhoto = await compressPhoto(file); renderItems(); } catch { notify('تعذر فتح الصورة. اختر صورة بصيغة JPG أو PNG.'); }
+  const it = draftField(draftItems, e), files = [...(e.target.files || [])];
+  if (!it || e.target.dataset.field !== 'photo' || !files.length) return;
+  let failed = false;
+  for (const file of files) { try { it.pendingPhotos.push(await compressPhoto(file)); } catch { failed = true; } }
+  renderItems();
+  if (failed) notify('تعذر فتح بعض الصور. اختر صور بصيغة JPG أو PNG.');
 });
 on('itemsList', 'click', e => {
   const action = e.target.dataset.itemAction, box = e.target.closest('[data-index]');
   if (!action || !box) return;
   const i = Number(box.dataset.index);
   if (action === 'remove' && confirm('تحذف القطعة ' + (i + 1) + '؟')) { draftItems.splice(i, 1); renderItems(); }
-  if (action === 'clear-photo' && confirm('هل أنت متأكد من إزالة صورة القماش؟')) { draftItems[i].pendingPhoto = null; draftItems[i].fabricPhotoId = ''; renderItems(); }
+  if (action === 'remove-photo') {
+    const kind = e.target.dataset.photoKind, j = Number(e.target.dataset.photoIndex);
+    if (kind === 'pending') draftItems[i].pendingPhotos.splice(j, 1);
+    else { if (!confirm('إزالة الصورة دي من القطعة؟')) return; draftItems[i].photoIds.splice(j, 1); }
+    renderItems();
+  }
 });
 on('paymentsList', 'input', e => { const p = draftField(draftPayments, e), f = e.target.dataset.field; if (p && f) { p[f] = e.target.value; updateTotals(); } });
 on('paymentsList', 'click', e => {

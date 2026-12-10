@@ -217,3 +217,10 @@
 .item-thumb .form-photo-preview{width:96px;height:96px;max-width:96px;max-height:96px;object-fit:cover;padding:3px}
 .thumb-remove{position:absolute;top:-6px;inset-inline-end:-6px;width:23px;height:23px;border:0;border-radius:50%;background:#b04d35;color:#fff;font-size:15px;line-height:1;display:grid;place-items:center;box-shadow:0 2px 6px #0000002e}
 @media(max-width:560px){.item-thumb .form-photo-preview{width:80px;height:80px;max-width:80px;max-height:80px}}
+
+/* v17: عشر مقاسات + المقاسات الإضافية، الجدول بيوسّع وبيتمرر */
+.customer-table{min-width:1560px}
+.form-grid.measurements{gap:9px}
+
+/* v19: مفيش أعمدة زيادة ثابتة، الجدول بياخد عرضه الطبيعي */
+.customer-table{min-width:auto}

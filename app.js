@@ -6,7 +6,7 @@ const KEYS = { orders: 'galabeya_orders_v1', customers: 'tailor_customers_v1', e
 const BACKUP_KEY = 'tailor_last_backup', SNOOZE_KEY = 'tailor_backup_snooze', SAFETY_KEY = 'tailor_before_v4';
 /* v17: مقاسات الخياط بترتيبها وأسمائها اللي طلبها. المفاتيح القديمة اتسابت زي ما هي عشان القيم المحفوظة متضيعش */
 const BASE_MEASURES = [['chest', 'الصدر'], ['neck', 'القب'], ['armhole', 'التقويرة'], ['sleeveWidth', 'وسع الكم'], ['hem', 'وسع الديل'], ['sleeve', 'طول الكم'], ['length', 'الطول صافي'], ['waist', 'البدن'], ['shoulder', 'الكتف'], ['belly', 'كرش'], ['pocket', 'الخزنة']];
-const DEFAULT_SETTINGS = { shopName: '', shopPhone: '', lastNo: 0, extraMeasures: [{ key: 'sideLength', label: 'الطول الجانبي' }, { key: 'x_cuff', label: 'الأسورة' }] };
+const DEFAULT_SETTINGS = { shopName: '', shopPhone: '', lastNo: 0, extraMeasures: [] };
 
 const $ = id => document.getElementById(id);
 function readJson(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; } }
@@ -104,10 +104,11 @@ function migrateMeasures(rec) {
   }
   return out;
 }
+/* v19: «الطول الجانبي» و«الأسورة» و«وسع الذيل» اتشالوا خلاص. بنشيلهم من إعدادات الجهاز
+   عشان ميرجعوش، وبنشيل بس المفاتيح بتاعتهم — أي مقاس إضافي كتبه بنفسه بيفضل زي ما هو */
+const RETIRED_MEASURES = ['x_hem', 'sideLength', 'x_cuff'];
 function migrateMeasureSettings(extra) {
-  const list = (Array.isArray(extra) ? extra : []).filter(m => m && m.key && m.label && m.key !== 'x_hem');
-  if (!list.some(m => m.key === 'sideLength')) list.unshift({ key: 'sideLength', label: 'الطول الجانبي' });
-  return list;
+  return (Array.isArray(extra) ? extra : []).filter(m => m && m.key && m.label && !RETIRED_MEASURES.includes(m.key));
 }
 /* v18: رقم «الكم» القديم مكانه «وسع الكم» مش «طول الكم». بننقله مرة واحدة لكل جهاز */
 const SLEEVE_FIX_KEY = 'tailor_sleeve_map_v18';

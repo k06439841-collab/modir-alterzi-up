@@ -384,6 +384,7 @@ function updateTotals() {
   });
   if ($('itemsTotal')) $('itemsTotal').textContent = money(total);
   if ($('itemsCount')) $('itemsCount').textContent = money(draftItems.reduce((a, it) => a + (parseNum(it.qty) || 0), 0));
+  if ($('stepTotal')) $('stepTotal').textContent = 'الإجمالي: ' + money(total);
 }
 function fillCustomerSelect(selected = '') {
   $('customerSelect').innerHTML = '<option value="">زبون جديد أو إدخال يدوي</option>' + state.customers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar')).map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + (c.phone ? ' — ' + esc(c.phone) : '') + '</option>').join('');
@@ -401,6 +402,53 @@ function suggestByPhone() {
   const matches = p.length >= 8 ? state.customers.filter(c => phoneKey(c.phone) === p && norm(c.name) !== name) : [];
   $('phoneMatches').innerHTML = matches.length ? '<span>مسجل على هذا الرقم:</span>' + matches.map(c => '<button type="button" class="small-action" data-pick="' + esc(c.id) + '">' + esc(c.name) + '</button>').join('') : '';
 }
+/* ===== نموذج الطلب على خطوات: الزبون ← المقاسات ← القطع ← الدفع ===== */
+let orderStep = 1;
+const ORDER_STEPS = 4;
+function updateExtraHint() {
+  const el = $('extraHint');
+  if (!el) return;
+  const v = $('deliveryDate').value;
+  el.textContent = v ? 'موعد التسليم: ' + dateFmt(v) : 'موعد التسليم غير محدد';
+  el.classList.toggle('empty', !v);
+}
+function showOrderStep(n, focus) {
+  orderStep = Math.min(ORDER_STEPS, Math.max(1, Math.round(Number(n) || 1)));
+  document.querySelectorAll('#orderSteps .step').forEach(s => { s.hidden = Number(s.dataset.step) !== orderStep; });
+  document.querySelectorAll('#orderStepper [data-step-tab]').forEach(b => {
+    const k = Number(b.dataset.stepTab);
+    b.classList.toggle('active', k === orderStep);
+    b.classList.toggle('done', k < orderStep);
+  });
+  $('prevStep').hidden = orderStep === 1;
+  $('nextStep').hidden = orderStep === ORDER_STEPS;
+  $('saveOrderButton').hidden = orderStep !== ORDER_STEPS;
+  const form = document.querySelector('#orderDialog form');
+  if (form) form.scrollTop = 0;
+  if (focus) {
+    const target = orderStep === 1 ? $('customerName')
+      : orderStep === 2 ? document.querySelector('#orderMeasures input')
+      : orderStep === 3 ? document.querySelector('#itemsList input')
+      : document.querySelector('#paymentsList input[data-field="amount"]');
+    if (target && target.focus) target.focus();
+  }
+}
+function checkOrderStep(n) {
+  if (n === 1) {
+    if (!$('customerName').value.trim()) { showError('formError', 'اكتب اسم الزبون أولًا.'); $('customerName').focus(); return false; }
+  } else if (n === 2) {
+    if (!readMeasures('', 'formError')) return false;
+  } else if (n === 3) {
+    for (const [i, it] of draftItems.entries()) {
+      const qty = parseNum(it.qty), price = parseNum(it.price);
+      if (!Number.isInteger(qty) || qty < 1) { showError('formError', 'عدد القطعة ' + money(i + 1) + ' لازم يكون رقمًا صحيحًا من 1.'); return false; }
+      if (Number.isNaN(price)) { showError('formError', 'سعر القطعة ' + money(i + 1) + ' غير صحيح.'); return false; }
+    }
+  }
+  showError('formError', '');
+  return true;
+}
+function nextOrderStep() { if (checkOrderStep(orderStep)) showOrderStep(orderStep + 1, true); }
 function openOrderForm(order = null, customer = null) {
   $('orderForm').reset();
   showError('formError', '');
@@ -418,6 +466,9 @@ function openOrderForm(order = null, customer = null) {
   draftPayments = order ? order.payments.map(p => ({ ...p, amount: String(p.amount), note: p.note || '' })) : [emptyPayment()];
   renderItems(); renderPayments();
   if (customer) fillFromCustomer(customer);
+  $('extraDetails').open = false;
+  updateExtraHint();
+  showOrderStep(1);
   $('orderDialog').showModal();
   $('customerName').focus();
 }
@@ -426,18 +477,18 @@ async function submitOrder(e) {
   if (saving) return;
   showError('formError', '');
   const name = $('customerName').value.trim(), phone = $('customerPhone').value.trim();
-  if (!name) { showError('formError', 'اكتب اسم الزبون أولًا.'); return $('customerName').focus(); }
+  if (!name) { showOrderStep(1); showError('formError', 'اكتب اسم الزبون أولًا.'); return $('customerName').focus(); }
   const values = readMeasures('', 'formError');
-  if (!values) return;
+  if (!values) { showOrderStep(2); return; }
   for (const [i, it] of draftItems.entries()) {
     const qty = parseNum(it.qty), price = parseNum(it.price);
-    if (!Number.isInteger(qty) || qty < 1) return showError('formError', 'عدد القطعة ' + money(i + 1) + ' لازم يكون رقمًا صحيحًا من 1.');
-    if (Number.isNaN(price)) return showError('formError', 'سعر القطعة ' + money(i + 1) + ' غير صحيح.');
+    if (!Number.isInteger(qty) || qty < 1) { showOrderStep(3); return showError('formError', 'عدد القطعة ' + money(i + 1) + ' لازم يكون رقمًا صحيحًا من 1.'); }
+    if (Number.isNaN(price)) { showOrderStep(3); return showError('formError', 'سعر القطعة ' + money(i + 1) + ' غير صحيح.'); }
   }
-  if (draftPayments.some(p => Number.isNaN(parseNum(p.amount)))) return showError('formError', 'يوجد مبلغ دفعة غير صحيح.');
-  if (draftPayments.some(p => parseNum(p.amount) > 0 && !p.date)) return showError('formError', 'اختر تاريخ كل دفعة.');
+  if (draftPayments.some(p => Number.isNaN(parseNum(p.amount)))) { showOrderStep(4); return showError('formError', 'يوجد مبلغ دفعة غير صحيح.'); }
+  if (draftPayments.some(p => parseNum(p.amount) > 0 && !p.date)) { showOrderStep(4); return showError('formError', 'اختر تاريخ كل دفعة.'); }
   const { total, paid } = draftTotals();
-  if (paid > total) return showError('formError', 'المدفوع أكبر من إجمالي السعر. راجع المبالغ.');
+  if (paid > total) { showOrderStep(4); return showError('formError', 'المدفوع أكبر من إجمالي السعر. راجع المبالغ.'); }
 
   const previous = state.orders.find(o => o.id === $('orderId').value);
   const selected = state.customers.find(c => c.id === $('customerSelect').value);
@@ -836,6 +887,17 @@ on('customersBody', 'click', e => {
 });
 
 on('orderForm', 'submit', submitOrder);
+on('nextStep', 'click', nextOrderStep);
+on('prevStep', 'click', () => showOrderStep(orderStep - 1, true));
+on('orderStepper', 'click', e => { const b = e.target.closest('[data-step-tab]'); if (b) showOrderStep(Number(b.dataset.stepTab), true); });
+on('deliveryDate', 'change', updateExtraHint);
+/* Enter في أي خانة بينقل للخطوة اللي بعدها بدل ما يحفظ الطلب على طول */
+on('orderForm', 'keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON') return;
+  if (orderStep >= ORDER_STEPS) return;
+  e.preventDefault();
+  nextOrderStep();
+});
 on('customerSelect', 'change', () => { const c = state.customers.find(x => x.id === $('customerSelect').value); if (c) fillFromCustomer(c); });
 on('customerPhone', 'input', suggestByPhone);
 on('customerName', 'input', suggestByPhone);

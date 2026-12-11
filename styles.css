@@ -224,3 +224,51 @@
 
 /* v19: مفيش أعمدة زيادة ثابتة، الجدول بياخد عرضه الطبيعي */
 .customer-table{min-width:auto}
+
+/* v20: نموذج الطلب على خطوات — أخف وأوضح */
+.order-dialog form{padding:0 20px 0}
+.stepper{display:flex;gap:6px;list-style:none;margin:0;padding:11px 0 9px;overflow-x:auto;scrollbar-width:none}
+.stepper::-webkit-scrollbar{display:none}
+.stepper li{flex:1;min-width:0}
+.stepper button{width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 5px;font-size:11px;font-weight:800;color:#5f736c;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.stepper button span{width:18px;height:18px;border-radius:50%;background:#eef3f1;color:#4d6a62;display:grid;place-items:center;font-size:10px;font-weight:800;flex:none}
+.stepper button.done{border-color:#cfe4de;background:#f4f9f7;color:#2f6157}
+.stepper button.done span{background:#cfe6e0;color:#15584f}
+.stepper button.active{border-color:#15584f;background:#e8f2ef;color:#15584f}
+.stepper button.active span{background:#15584f;color:#fff}
+.steps{min-height:180px}
+.step-body{display:flex;flex-direction:column;gap:10px;padding:4px 0 12px}
+.step-body>.button-quiet{align-self:flex-start}
+.step-body label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:700;color:#52645e}
+.step-body label b{color:#b04d35}
+.step-body input,.step-body select,.step-body textarea{width:100%;min-height:39px;border:1px solid #dfe7e3;border-radius:9px;padding:8px 10px;outline:none;color:var(--ink);background:#fff;font-size:12px}
+.step-body textarea{resize:vertical}
+.step-body input:focus,.step-body select:focus,.step-body textarea:focus{border-color:#4e9184;box-shadow:0 0 0 3px #15584f12}
+.step-body .field{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:700;color:#52645e}
+.step-body .field select,.step-body .field input,.step-body .field textarea{width:100%;min-height:39px;border:1px solid #dfe7e3;border-radius:9px;padding:8px 10px;outline:none;color:var(--ink);background:#fff;font-size:12px}
+.step-body .field textarea{resize:vertical}
+.form-grid.measurements.light{gap:8px}
+.form-grid.measurements.light label{font-size:10px;gap:3px;color:#5d716b;font-weight:700}
+.form-grid.measurements.light input{min-height:34px;border-color:#e9efec;background:#fbfcfb;padding:6px 8px;font-size:12px;text-align:center}
+.form-grid.measurements.light input:focus{background:#fff;border-color:#4e9184}
+.extra-details{border:1px solid var(--line);border-radius:12px;background:#fbfcfb;padding:0 11px;margin-top:2px}
+.extra-details summary{cursor:pointer;padding:10px 0;font-size:11px;font-weight:800;color:#39746a;display:flex;justify-content:space-between;gap:8px;align-items:center;list-style:none}
+.extra-details summary::-webkit-details-marker{display:none}
+.extra-details summary:before{content:"＋";font-size:13px;color:#7b918a;order:2}
+.extra-details[open] summary:before{content:"−"}
+.extra-details summary b{font-weight:800}
+.extra-details[open]{padding-bottom:11px}
+.extra-details .form-grid.three{margin-bottom:9px}
+.extra-hint{font-size:10px;font-weight:600;color:#82918a}
+.extra-hint.empty{color:#a9761f;font-weight:800}
+.step-nav{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:11px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;z-index:2}
+.step-nav-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.step-total{font-size:11px;font-weight:800;color:#39746a;background:#f1f6f4;border-radius:9px;padding:7px 10px;white-space:nowrap}
+@media(max-width:560px){
+  .order-dialog form{padding:0 14px 0}
+  .stepper button{font-size:10px;padding:7px 3px;gap:3px}
+  .stepper button span{width:16px;height:16px;font-size:9px}
+  .step-nav-actions{flex:1;justify-content:flex-start}
+  .step-nav-actions .button{padding:9px 12px;font-size:12px}
+  .step-total{font-size:10px;padding:6px 8px}
+}

@@ -71,12 +71,30 @@
   <footer class="footer-note"><span class="shield">●</span> خذ نسخة احتياطية بانتظام، خصوصًا قبل تغيير الجهاز أو المتصفح.</footer>
 </main>
 
-<dialog id="orderDialog" class="dialog"><form id="orderForm" novalidate><div class="dialog-head"><div><span class="eyebrow">بيانات الطلب</span><h2 id="formTitle">إضافة طلب جديد</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><input type="hidden" id="orderId">
-<div class="form-section"><h3>بيانات الزبون</h3><label>اختيار زبون محفوظ (اختياري)<select id="customerSelect"><option value="">زبون جديد أو إدخال يدوي</option></select></label><div class="form-grid two"><label><span>اسم الزبون <b>*</b></span><input id="customerName" required maxlength="100" placeholder="مثال: أحمد محمد"></label><label><span>رقم الموبايل</span><input id="customerPhone" inputmode="tel" maxlength="30" placeholder="رقم للتواصل"></label></div><div class="phone-matches" id="phoneMatches"></div><p class="image-note">اسم الزبون وموبايله ومقاساته بيتحفظوا في قائمة الزباين تلقائيًا مع كل طلب، ومن هناك تقدر تعدّل مقاساته في أي وقت.</p></div>
-<div class="form-section"><h3>المقاسات بالسنتيمتر</h3><div class="form-grid measurements" id="orderMeasures"></div></div>
-<div class="form-section"><h3>القطع المطلوبة</h3><div id="itemsList"></div><button type="button" class="button button-quiet" id="addItem">＋ قطعة أخرى</button><div class="items-totals" id="itemsTotals"><div class="items-total-cell items-total-main"><span>الإجمالي</span><strong id="itemsTotal">٠</strong></div><div class="items-total-cell"><span>عدد القطع</span><strong id="itemsCount">٠</strong></div></div></div>
-<div class="form-section"><h3>مواعيد الطلب</h3><div class="form-grid three"><label><span>تاريخ الطلب</span><input id="orderDate" type="date"></label><label><span>موعد التسليم</span><input id="deliveryDate" type="date"></label><label><span>حالة الطلب</span><select id="status"><option>قيد التنفيذ</option><option>جاهز</option><option>تم التسليم</option></select></label></div></div>
-<div class="form-section"><h3>الدفعات</h3><div id="paymentsList"></div><button type="button" class="button button-quiet" id="addPayment">＋ دفعة</button><p class="totals-line" id="orderTotals"></p></div><div class="form-section"><label><span>ملاحظات</span><textarea id="notes" rows="2" maxlength="1000"></textarea></label></div><p class="form-error" id="formError" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button button-outline" data-close>إلغاء</button><button type="submit" class="button button-primary" id="saveOrderButton">حفظ الطلب</button></div></form></dialog>
+<dialog id="orderDialog" class="dialog order-dialog"><form id="orderForm" novalidate><div class="dialog-head"><div><span class="eyebrow">بيانات الطلب</span><h2 id="formTitle">إضافة طلب جديد</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><input type="hidden" id="orderId">
+<ol class="stepper" id="orderStepper"><li><button type="button" data-step-tab="1" class="active"><span>١</span> الزبون</button></li><li><button type="button" data-step-tab="2"><span>٢</span> المقاسات</button></li><li><button type="button" data-step-tab="3"><span>٣</span> القطع</button></li><li><button type="button" data-step-tab="4"><span>٤</span> الدفع</button></li></ol>
+<div class="steps" id="orderSteps">
+<section class="step" data-step="1"><div class="step-body">
+<label class="field">اختيار زبون محفوظ (اختياري)<select id="customerSelect"><option value="">زبون جديد أو إدخال يدوي</option></select></label>
+<div class="form-grid two"><label><span>اسم الزبون <b>*</b></span><input id="customerName" required maxlength="100" placeholder="مثال: أحمد محمد"></label><label><span>رقم الموبايل</span><input id="customerPhone" inputmode="tel" maxlength="30" placeholder="رقم للتواصل"></label></div>
+<div class="phone-matches" id="phoneMatches"></div>
+<p class="image-note">اسم الزبون وموبايله ومقاساته بيتحفظوا في قائمة الزباين تلقائيًا مع كل طلب، ومن هناك تقدر تعدّل مقاساته في أي وقت.</p>
+</div></section>
+<section class="step" data-step="2" hidden><div class="step-body"><div class="form-grid measurements light" id="orderMeasures"></div></div></section>
+<section class="step" data-step="3" hidden><div class="step-body"><div id="itemsList"></div><button type="button" class="button button-quiet" id="addItem">＋ قطعة أخرى</button><div class="items-totals" id="itemsTotals"><div class="items-total-cell items-total-main"><span>الإجمالي</span><strong id="itemsTotal">٠</strong></div><div class="items-total-cell"><span>عدد القطع</span><strong id="itemsCount">٠</strong></div></div></div></section>
+<section class="step" data-step="4" hidden><div class="step-body">
+<div id="paymentsList"></div>
+<button type="button" class="button button-quiet" id="addPayment">＋ دفعة</button>
+<p class="totals-line" id="orderTotals"></p>
+<details class="extra-details" id="extraDetails"><summary><b>تفاصيل إضافية</b> <span class="extra-hint" id="extraHint">موعد التسليم غير محدد</span></summary>
+<div class="form-grid three"><label><span>تاريخ الطلب</span><input id="orderDate" type="date"></label><label><span>موعد التسليم</span><input id="deliveryDate" type="date"></label><label><span>حالة الطلب</span><select id="status"><option>قيد التنفيذ</option><option>جاهز</option><option>تم التسليم</option></select></label></div>
+<label class="field"><span>ملاحظات</span><textarea id="notes" rows="2" maxlength="1000"></textarea></label>
+</details>
+</div></section>
+</div>
+<p class="form-error" id="formError" role="alert" hidden></p>
+<div class="step-nav"><div class="step-nav-actions"><button type="submit" class="button button-primary" id="saveOrderButton" hidden>حفظ الطلب</button><button type="button" class="button button-primary" id="nextStep">التالي</button><button type="button" class="button button-outline" id="prevStep" hidden>السابق</button><button type="button" class="button button-outline" data-close>إلغاء</button></div><span class="step-total" id="stepTotal">الإجمالي: ٠</span></div>
+</form></dialog>
 
 <dialog id="customerDialog" class="dialog"><form id="customerForm" novalidate><div class="dialog-head"><div><span class="eyebrow">ملف الزبون</span><h2 id="customerFormTitle">إضافة زبون</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><input type="hidden" id="customerId">
 <div class="form-section"><div class="form-grid two"><label><span>اسم الزبون <b>*</b></span><input id="profileName" required maxlength="100"></label><label><span>رقم الموبايل</span><input id="profilePhone" inputmode="tel" maxlength="30"></label></div></div>

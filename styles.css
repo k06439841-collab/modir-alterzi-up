@@ -165,14 +165,45 @@
   .expense-form input:first-child{grid-column:1/-1}
 }
 #printArea{display:none}
+/* إيصال A4: خطوط وحدود بس، عشان يطلع صح حتى لو خيار «طباعة الخلفيات» مقفول */
+.r-sheet{width:100%;color:#000;font-size:11pt;line-height:1.5}
+.r-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2.5px solid #15584f;padding-bottom:10px}
+.r-shop h1{margin:0;font-size:20pt;font-weight:800;color:#15584f}
+.r-shop p{margin:3px 0 0;font-size:9.5pt;color:#333}
+.r-stamp{text-align:left;flex:none}
+.r-stamp span{display:block;font-size:9pt;color:#555;letter-spacing:.05em}
+.r-stamp b{display:block;font-size:19pt;font-weight:800;color:#15584f;font-variant-numeric:tabular-nums}
+.r-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 10px;margin:12px 0 4px}
+.r-meta div{border:1px solid #cfdad6;border-radius:7px;padding:5px 9px}
+.r-meta span{display:block;font-size:8.5pt;color:#5b6b66}
+.r-meta b{display:block;font-size:11pt;font-weight:800;overflow-wrap:anywhere}
+.r-title{font-size:10.5pt;font-weight:800;color:#15584f;margin:14px 0 6px;border-bottom:1px solid #cfdad6;padding-bottom:4px}
+.r-measures{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0;padding:0}
+.r-measures li{display:flex;justify-content:space-between;gap:6px;border:1px solid #e2e9e6;border-radius:6px;padding:5px 8px;font-size:10pt}
+.r-measures span{color:#5b6b66}
+.r-measures b{font-variant-numeric:tabular-nums}
+#printArea .r-table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto}
+#printArea .r-table thead{background:none}
+#printArea .r-table th{font-size:9.5pt;font-weight:800;color:#15584f;text-align:right;padding:6px 4px;border:0;border-bottom:1.5px solid #15584f;white-space:nowrap}
+#printArea .r-table td{font-size:10.5pt;padding:6px 4px;border:0;border-bottom:1px solid #e6ecea;vertical-align:top}
+#printArea .r-table td:nth-child(3),#printArea .r-table td:nth-child(4),#printArea .r-table td:nth-child(5){font-variant-numeric:tabular-nums;white-space:nowrap}
+.r-fabric{display:block;font-size:8.5pt;color:#666}
+.r-pays{list-style:none;margin:0;padding:0}
+.r-pays li{display:flex;justify-content:space-between;font-size:10pt;padding:4px 0;border-bottom:1px dashed #dfe7e3}
+.r-sum{margin-top:12px;border:1.5px solid #15584f;border-radius:8px}
+.r-sum div{display:flex;justify-content:space-between;gap:10px;padding:7px 12px;font-size:11pt;border-bottom:1px solid #e6ecea}
+.r-sum div:last-child{border-bottom:0}
+.r-sum span{color:#333}
+.r-sum b{font-variant-numeric:tabular-nums}
+.r-sum .r-sum-main{font-size:13pt;font-weight:800;color:#15584f}
+.r-notes{margin:10px 0 0;font-size:9.5pt;color:#333}
+.r-notes span{font-weight:800;color:#15584f}
+.r-foot{margin-top:16px;border-top:1px solid #cfdad6;padding-top:8px;font-size:9pt;color:#555;text-align:center}
 @media print{
+  @page{size:A4;margin:14mm}
   body{background:#fff;min-width:0}
   body>*{display:none!important}
-  body>#printArea{display:block!important;max-width:76mm;margin:0 auto;color:#000;font-size:12px;text-align:center}
-  #printArea table{min-width:0;width:100%;border-collapse:collapse;text-align:right}
-  #printArea td{border:0;padding:3px 0;font-size:12px}
-  #printArea td:last-child{text-align:left}
-  .receipt-no{font-size:18px;font-weight:800;border:2px solid #000;padding:6px;margin:8px 0}
+  body>#printArea{display:block!important;max-width:none;margin:0;color:#000;font-size:11pt;text-align:right}
 }
 
 .form-grid { align-items: end; }
@@ -272,3 +303,30 @@
   .step-nav-actions .button{padding:9px 12px;font-size:12px}
   .step-total{font-size:10px;padding:6px 8px}
 }
+
+/* ===== v21: شاشة نجاح الحفظ + صف الطلب الجديد ===== */
+.success-overlay{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:18px;background:#0f2a2575;opacity:0;transition:opacity .18s ease-out}
+.success-overlay[hidden]{display:none}
+.success-overlay.show{opacity:1}
+.success-card{width:min(350px,100%);background:#fff;border-radius:20px;padding:22px 20px 10px;text-align:center;box-shadow:0 24px 70px #122e2966;transform:translateY(12px) scale(.97);transition:transform .22s ease-out}
+.success-overlay.show .success-card{transform:none}
+.success-badge{width:72px;height:72px;margin:0 auto 8px}
+.success-badge svg{width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.success-badge .s-ring{stroke:#15584f;stroke-width:3;stroke-dasharray:139;stroke-dashoffset:139}
+.success-badge .s-tick{stroke:#15584f;stroke-width:4;stroke-dasharray:34;stroke-dashoffset:34}
+.success-overlay.show .s-ring{animation:sRing .5s ease-out forwards}
+.success-overlay.show .s-tick{animation:sTick .34s .32s ease-out forwards}
+@keyframes sRing{to{stroke-dashoffset:0}}
+@keyframes sTick{to{stroke-dashoffset:0}}
+.success-card h2{margin:0;font-size:19px;letter-spacing:-.2px}
+.success-no{margin:7px 0 2px;font-size:13px;font-weight:800;color:#15584f}
+.success-sub{margin:0 0 14px;font-size:11px;color:#6b7c78;line-height:1.7}
+.success-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.success-actions .button{min-height:44px;padding:10px 6px;font-size:13px;white-space:normal}
+.success-close{width:100%;min-height:44px;border:0;background:transparent;color:#6b7c78;font-size:12px;font-weight:800;border-radius:10px;margin-top:2px}
+.success-close:hover{background:#f4f7f6}
+tr.row-flash{animation:rowFlash 1.6s ease-out}
+@keyframes rowFlash{0%,55%{background:#fff3c4}100%{background:transparent}}
+.toast{z-index:60}
+.pdf-hint{margin:10px 0 0;font-size:10px;color:#82918a;line-height:1.6}
+@media (prefers-reduced-motion:reduce){.success-overlay,.success-card{transition:none}.success-badge .s-ring,.success-badge .s-tick{stroke-dashoffset:0!important;animation:none!important}tr.row-flash{animation:none}}

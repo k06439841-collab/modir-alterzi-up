@@ -244,13 +244,13 @@ function renderOrders() {
   body.innerHTML = rows.map(o => {
     const first = o.items[0] || {};
     const status = o.status === 'تم التسليم' ? 'status-done' : o.status === 'جاهز' ? 'status-ready' : 'status-active';
-    return '<tr class="' + (query ? 'search-match' : '') + '">' +
+    return '<tr class="' + (query ? 'search-match' : '') + '" data-id="' + esc(o.id) + '">' +
       '<td><span class="customer-name">' + esc(o.name) + '</span> <span class="order-no">#' + money(o.no) + '</span><span class="customer-phone">' + esc(o.phone || 'بدون رقم') + '</span></td>' +
       '<td class="style-cell"><span class="style-title">' + esc(first.style || 'تفصيلة جلابية') + '</span><span class="fabric-text">' + esc(first.fabric || 'القماش غير محدد') + ' · ' + money(pieces(o)) + ' قطعة</span></td>' +
       '<td><span class="delivery-date">' + dateFmt(o.delivery) + '</span>' + (isOverdue(o) ? '<span class="late-badge"><span class="late-clock" aria-hidden="true">◷</span> متأخر</span>' : '') + '</td>' +
       '<td class="amount">' + money(orderTotal(o)) + '</td><td>' + money(orderPaid(o)) + '</td><td class="amount remaining">' + money(orderRemain(o)) + '</td>' +
       '<td><span class="status-pill ' + status + '">' + esc(o.status || 'قيد التنفيذ') + '</span></td>' +
-      '<td><div class="row-actions">' + [['details', 'التفاصيل'], ['whatsapp', 'واتساب'], ['edit', 'تعديل'], ['delete', 'حذف']].map(([a, label]) => '<button class="small-action" data-action="' + a + '" data-id="' + esc(o.id) + '">' + label + '</button>').join('') + '</div></td></tr>';
+      '<td><div class="row-actions">' + [['details', 'التفاصيل'], ['edit', 'تعديل'], ['delete', 'حذف']].map(([a, label]) => '<button class="small-action" data-action="' + a + '" data-id="' + esc(o.id) + '">' + label + '</button>').join('') + '</div></td></tr>';
   }).join('');
   const delivered = state.orders.filter(o => o.status === 'تم التسليم').length;
   $('totalCount').textContent = money(state.orders.length);
@@ -535,7 +535,8 @@ async function submitOrder(e) {
       previous?.items.forEach(it => itemPhotoIds(it).forEach(k => { if (!kept.has(k)) removePhoto(k); }));
       closeDialog($('orderDialog'));
       renderAll();
-      notify(previous ? 'تم تعديل الطلب.' : 'تم حفظ الطلب رقم ' + money(no) + '.');
+      if (previous) notify('تم تعديل الطلب.');
+      else showSuccess(value);
     } else added.forEach(removePhoto);
   } catch {
     added.forEach(removePhoto);
@@ -636,14 +637,61 @@ function sendWhatsapp(o) {
   if (p.startsWith('0')) p = '2' + p;
   window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(whatsappText(o)), '_blank', 'noopener');
 }
+/* إيصال A4 للطباعة وللحفظ كـ PDF — نص عربي حقيقي بيتشكّل بمحرّك الجهاز، فمفيش خط محمّل ولا ملف زيادة */
+function receiptSheetHTML(o) {
+  const shop = state.settings.shopName || 'إيصال تفصيل';
+  const filled = measures().filter(([k]) => String(o[k] ?? '').trim() !== '');
+  const items = o.items || [];
+  const payments = (o.payments || []).filter(p => Number(p.amount) > 0);
+  const meta = [['الزبون', o.name], ['الموبايل', o.phone || '—'], ['عدد القطع', money(pieces(o))], ['تاريخ الطلب', dateFmt(o.orderDate)], ['موعد التسليم', dateFmt(o.delivery)], ['الحالة', o.status || 'قيد التنفيذ']];
+  return '<div class="r-sheet" dir="rtl">' +
+    '<div class="r-head"><div class="r-shop"><h1>' + esc(shop) + '</h1>' +
+    (state.settings.shopPhone ? '<p>تليفون المحل: ' + esc(state.settings.shopPhone) + '</p>' : '') + '</div>' +
+    '<div class="r-stamp"><span>إيصال طلب</span><b>' + money(o.no) + '</b></div></div>' +
+    '<div class="r-meta">' + meta.map(([l, v]) => '<div><span>' + esc(l) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>' +
+    (filled.length ? '<h2 class="r-title">المقاسات (سم)</h2><ul class="r-measures">' +
+      filled.map(([k, l]) => '<li><span>' + esc(l) + '</span><b>' + money(o[k]) + '</b></li>').join('') + '</ul>' : '') +
+    '<h2 class="r-title">القطع</h2><table class="r-table"><thead><tr><th>#</th><th>التفصيلة</th><th>العدد</th><th>سعر القطعة</th><th>الإجمالي</th></tr></thead><tbody>' +
+    items.map((it, i) => '<tr><td>' + money(i + 1) + '</td><td>' + esc(it.style || 'جلابية') +
+      (it.fabric ? '<span class="r-fabric">' + esc(it.fabric) + '</span>' : '') + '</td><td>' + money(it.qty || 1) + '</td><td>' +
+      money(it.price) + '</td><td>' + money((Number(it.qty) || 1) * (Number(it.price) || 0)) + '</td></tr>').join('') +
+    '</tbody></table>' +
+    (payments.length ? '<h2 class="r-title">الدفعات</h2><ul class="r-pays">' +
+      payments.map(p => '<li><span>دفعة ' + dateFmt(p.date) + '</span><b>' + money(p.amount) + ' ج.م</b></li>').join('') + '</ul>' : '') +
+    '<div class="r-sum"><div><span>الإجمالي</span><b>' + money(orderTotal(o)) + ' ج.م</b></div>' +
+    '<div><span>المدفوع</span><b>' + money(orderPaid(o)) + ' ج.م</b></div>' +
+    '<div class="r-sum-main"><span>المتبقي</span><b>' + money(orderRemain(o)) + ' ج.م</b></div></div>' +
+    (o.notes ? '<p class="r-notes"><span>ملاحظات:</span> ' + esc(o.notes) + '</p>' : '') +
+    '<p class="r-foot">برجاء إحضار الإيصال عند الاستلام · شكرًا لتعاملكم معنا</p></div>';
+}
 function printReceipt(o) {
-  const row = (a, b) => '<tr><td>' + a + '</td><td>' + b + '</td></tr>';
-  $('printArea').innerHTML = '<h2>' + esc(state.settings.shopName || 'إيصال تفصيل') + '</h2>' + (state.settings.shopPhone ? '<p>' + esc(state.settings.shopPhone) + '</p>' : '') +
-    '<div class="receipt-no">طلب رقم ' + money(o.no) + '</div><table>' + row('الزبون', esc(o.name)) + row('الموبايل', esc(o.phone || '—')) + row('تاريخ الطلب', dateFmt(o.orderDate)) + row('موعد التسليم', dateFmt(o.delivery)) + '</table><hr><table>' +
-    o.items.map(it => row(money(it.qty || 1) + ' × ' + esc(it.style || 'جلابية') + (it.fabric ? ' (' + esc(it.fabric) + ')' : ''), money((it.qty || 1) * it.price))).join('') + '</table><hr><table>' +
-    row('الإجمالي', money(orderTotal(o))) + o.payments.map(p => row('دفعة ' + dateFmt(p.date), money(p.amount))).join('') + row('<b>المتبقي</b>', '<b>' + money(orderRemain(o)) + '</b>') + '</table><p>برجاء إحضار الإيصال عند الاستلام.</p>';
+  $('printArea').innerHTML = receiptSheetHTML(o);
   window.print();
 }
+
+/* ===== شاشة نجاح الحفظ ===== */
+let successOrderId = '';
+function showSuccess(o) {
+  successOrderId = o.id;
+  $('successNo').textContent = 'طلب رقم ' + money(o.no) + ' · ' + o.name;
+  $('successSub').textContent = money(pieces(o)) + ' قطعة · ' + (orderRemain(o) > 0 ? 'المتبقي ' + money(orderRemain(o)) + ' ج.م' : 'الحساب خالص') +
+    (o.delivery ? ' · التسليم ' + dateFmt(o.delivery) : '');
+  const el = $('successOverlay');
+  el.hidden = false; el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  try { $('successClose').focus({ preventScroll: true }); } catch {}
+}
+function closeSuccess() {
+  const el = $('successOverlay');
+  if (!el || el.hidden) return;
+  el.classList.remove('show');
+  el.hidden = true;
+  const justSaved = successOrderId; successOrderId = '';
+  const tr = justSaved && $('ordersBody').querySelector('tr[data-id="' + justSaved + '"]');
+  if (tr) { tr.classList.add('row-flash'); setTimeout(() => tr.classList.remove('row-flash'), 1700); }
+}
+function successOrder() { return state.orders.find(x => x.id === successOrderId); }
 
 /* ===== الإيصال الإلكتروني (صورة تُرسل للعميل على واتساب) ===== */
 const RECEIPT_W = 760, RECEIPT_PAD = 36, RECEIPT_SCALE = 2;
@@ -949,6 +997,11 @@ on('quickAmount', 'keydown', e => { if (e.key === 'Enter') addQuickPayment(); })
 on('detailsWhatsapp', 'click', withDetails(sendWhatsapp));
 on('detailsReceipt', 'click', withDetails(sendReceipt));
 on('detailsPrint', 'click', withDetails(printReceipt));
+on('successClose', 'click', closeSuccess);
+on('successNew', 'click', () => { closeSuccess(); openOrderForm(); });
+on('successReceipt', 'click', () => { const o = successOrder(); if (o) sendReceipt(o); });
+on('successOverlay', 'click', e => { if (!e.target.closest('button')) closeSuccess(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('successOverlay').hidden) { e.preventDefault(); closeSuccess(); } });
 
 on('reportMonth', 'change', renderReport);
 on('expenseForm', 'submit', addExpense);

@@ -178,12 +178,12 @@ function compressPhoto(file) {
     if (!file || !file.type.startsWith('image/')) return reject(new Error('not image'));
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight)), canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      canvas.toBlob(b => b ? resolve(b) : reject(new Error('compress')), 'image/jpeg', .82);
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('compress')), 'image/jpeg', .88);
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('open')); };
     img.src = url;
@@ -337,7 +337,7 @@ function readMeasures(prefix, errorId) {
 }
 function itemPhotoBox(it, i) {
   const saved = itemPhotoIds(it), pending = it.pendingPhotos || [], total = saved.length + pending.length;
-  const thumb = (kind, j) => '<figure class="item-thumb" hidden><img class="form-photo-preview" data-photo="' + kind + ':' + j + '" alt="صورة القطعة"><button type="button" class="thumb-remove" data-item-action="remove-photo" data-photo-kind="' + kind + '" data-photo-index="' + j + '" aria-label="إزالة الصورة">×</button></figure>';
+  const thumb = (kind, j) => '<figure class="item-thumb" hidden><img class="form-photo-preview zoomable-photo" data-photo="' + kind + ':' + j + '" alt="صورة القطعة"><button type="button" class="thumb-remove" data-item-action="remove-photo" data-photo-kind="' + kind + '" data-photo-index="' + j + '" aria-label="إزالة الصورة">×</button></figure>';
   return '<div class="item-photos"><div class="item-photos-head"><strong>صور القطعة</strong><span class="image-note">' + (total ? money(total) + ' صورة' : 'تقدر تضيف صورة أو أكتر للقطعة دي') + '</span></div>' +
     '<div class="photo-strip">' + saved.map((_, j) => thumb('saved', j)).join('') + pending.map((_, j) => thumb('pending', j)).join('') + '</div>' +
     '<div class="image-picker"><label class="button button-outline">＋ إضافة صورة<input type="file" accept="image/*" multiple data-field="photo" hidden></label></div></div>';
@@ -599,7 +599,7 @@ function renderDetails() {
   $('detailsItems').innerHTML = o.items.map((it, i) => {
     const ids = itemPhotoIds(it);
     return '<div class="item-card"><strong>' + money(it.qty || 1) + ' × ' + esc(it.style || 'جلابية') + '</strong><span>' + esc(it.fabric || 'القماش غير محدد') + ' — ' + money(it.price) + ' للقطعة</span>' +
-      (ids.length ? '<div class="photo-strip">' + ids.map((_, j) => '<figure class="item-thumb"><img class="form-photo-preview" data-item="' + i + '" data-slot="' + j + '" alt="صورة القطعة" hidden></figure>').join('') + '</div>' : '') + '</div>';
+      (ids.length ? '<div class="photo-strip">' + ids.map((_, j) => '<figure class="item-thumb"><img class="form-photo-preview zoomable-photo" data-item="' + i + '" data-slot="' + j + '" alt="صورة القطعة" hidden></figure>').join('') + '</div>' : '') + '</div>';
   }).join('');
   o.items.forEach((it, i) => itemPhotoIds(it).forEach((key, j) => {
     getPhoto(key).then(blob => {
@@ -1261,4 +1261,138 @@ on('subForm', 'submit', async e => {
 getSubscriptionState().then(status => {
   if (!status.valid) openSubscriptionModal(true);
 }).catch(() => {});
+
+/* ===== عارض تكبير الصور (Lightbox with Pinch-to-Zoom & Pan) ===== */
+(() => {
+  const overlay = $('lightboxOverlay');
+  const stage = $('lbStage');
+  const img = $('lbImage');
+  if (!overlay || !stage || !img) return;
+
+  let scale = 1, tx = 0, ty = 0;
+  let dragging = false, startX = 0, startY = 0;
+  let pinchStartDist = 0, pinchStartScale = 1;
+  let lastTap = 0;
+
+  function applyTransform(smooth = false) {
+    img.style.transition = smooth ? 'transform .18s ease-out' : 'none';
+    img.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+  }
+
+  function resetZoom(smooth = true) {
+    scale = 1; tx = 0; ty = 0;
+    applyTransform(smooth);
+  }
+
+  function setZoom(nextScale, smooth = true) {
+    scale = Math.min(5, Math.max(1, nextScale));
+    if (scale === 1) { tx = 0; ty = 0; }
+    applyTransform(smooth);
+  }
+
+  function openLightbox(src) {
+    if (!src) return;
+    img.src = src;
+    resetZoom(false);
+    overlay.hidden = false;
+  }
+
+  function closeLightbox() {
+    if (overlay.hidden) return;
+    overlay.hidden = true;
+    img.removeAttribute('src');
+    resetZoom(false);
+  }
+
+  // فتح الصورة عند الضغط على أي صورة قابلة للتكبير (في تفاصيل الطلب، نموذج الطلب، أو صورة الزبون)
+  document.addEventListener('click', e => {
+    const target = e.target.closest('img.zoomable-photo, .item-thumb img');
+    if (!target || target.hidden || !target.src) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openLightbox(target.src);
+  });
+
+  $('lbClose').addEventListener('click', closeLightbox);
+  $('lbZoomIn').addEventListener('click', () => setZoom(scale + 0.6));
+  $('lbZoomOut').addEventListener('click', () => setZoom(scale - 0.6));
+  $('lbReset').addEventListener('click', () => resetZoom(true));
+
+  stage.addEventListener('click', e => {
+    if (e.target === stage) closeLightbox();
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !overlay.hidden) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeLightbox();
+    }
+  }, true);
+
+  // دعم اللمس: سحب بصباع واحد + زووم بصباعين + ضغطتين للتكبير
+  const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+
+  stage.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      dragging = false;
+      pinchStartDist = touchDist(e.touches);
+      pinchStartScale = scale;
+    } else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTap < 280) {
+        e.preventDefault();
+        setZoom(scale > 1.2 ? 1 : 2.5, true);
+        lastTap = 0;
+        return;
+      }
+      lastTap = now;
+      if (scale > 1) {
+        dragging = true;
+        startX = e.touches[0].clientX - tx;
+        startY = e.touches[0].clientY - ty;
+      }
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchmove', e => {
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
+      const ratio = touchDist(e.touches) / pinchStartDist;
+      setZoom(pinchStartScale * ratio, false);
+    } else if (e.touches.length === 1 && dragging && scale > 1) {
+      e.preventDefault();
+      tx = e.touches[0].clientX - startX;
+      ty = e.touches[0].clientY - startY;
+      applyTransform(false);
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchend', e => {
+    if (e.touches.length < 2) pinchStartDist = 0;
+    if (e.touches.length === 0) dragging = false;
+  });
+
+  // دعم الماوس للكمبيوتر (عجلة الماوس + السحب)
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    setZoom(scale + (e.deltaY < 0 ? 0.35 : -0.35), false);
+  }, { passive: false });
+
+  img.addEventListener('mousedown', e => {
+    if (scale <= 1) return;
+    e.preventDefault();
+    dragging = true;
+    startX = e.clientX - tx;
+    startY = e.clientY - ty;
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    tx = e.clientX - startX;
+    ty = e.clientY - startY;
+    applyTransform(false);
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+})();
+
 })();

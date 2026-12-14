@@ -330,3 +330,44 @@ tr.row-flash{animation:rowFlash 1.6s ease-out}
 .toast{z-index:60}
 .pdf-hint{margin:10px 0 0;font-size:10px;color:#82918a;line-height:1.6}
 @media (prefers-reduced-motion:reduce){.success-overlay,.success-card{transition:none}.success-badge .s-ring,.success-badge .s-tick{stroke-dashoffset:0!important;animation:none!important}tr.row-flash{animation:none}}
+
+
+/* ===== v23: منع زووم سفاري في الآيفون + عارض تكبير الصور (Lightbox) ===== */
+@media(max-width:768px),(pointer:coarse){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  select,
+  textarea,
+  .step-body input,
+  .step-body select,
+  .step-body textarea,
+  .step-body .field input,
+  .step-body .field select,
+  .step-body .field textarea,
+  .form-grid.measurements.light input,
+  .form-section input,
+  .form-section select,
+  .form-section textarea,
+  .search-field input,
+  .search-bar select,
+  .quick-payment input,
+  .expense-form input,
+  .month-picker input {
+    font-size: 16px !important;
+  }
+}
+
+.zoomable-photo{cursor:zoom-in;transition:transform .15s,box-shadow .15s}
+.zoomable-photo:hover{transform:scale(1.03);box-shadow:0 4px 12px rgba(21,88,79,.18)}
+
+.lightbox-overlay{position:fixed;inset:0;z-index:99999;background:rgba(10,22,20,.94);display:flex;flex-direction:column;justify-content:space-between;touch-action:none;user-select:none;-webkit-user-select:none}
+.lightbox-overlay[hidden]{display:none!important}
+.lightbox-bar{display:flex;justify-content:space-between;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;z-index:2}
+.lightbox-controls{display:flex;gap:8px;align-items:center}
+.lightbox-btn{min-width:42px;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:#fff;border-radius:11px;font-size:18px;font-weight:800;display:grid;place-items:center;backdrop-filter:blur(6px)}
+.lightbox-btn:active{background:rgba(255,255,255,.25)}
+.lightbox-reset{font-size:12px}
+.lightbox-close{width:44px;height:44px;border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:50%;font-size:26px;line-height:1;display:grid;place-items:center}
+.lightbox-close:active{background:rgba(255,255,255,.3)}
+.lightbox-stage{flex:1;display:grid;place-items:center;overflow:hidden;position:relative;padding:8px}
+.lightbox-stage img{max-width:96vw;max-height:78dvh;object-fit:contain;border-radius:8px;transform-origin:center center;will-change:transform}
+.lightbox-hint{margin:0;padding:10px 16px calc(14px + env(safe-area-inset-bottom));text-align:center;color:rgba(255,255,255,.72);font-size:11px;z-index:2}

@@ -332,7 +332,7 @@ tr.row-flash{animation:rowFlash 1.6s ease-out}
 @media (prefers-reduced-motion:reduce){.success-overlay,.success-card{transition:none}.success-badge .s-ring,.success-badge .s-tick{stroke-dashoffset:0!important;animation:none!important}tr.row-flash{animation:none}}
 
 
-/* ===== v23: منع زووم سفاري في الآيفون + عارض تكبير الصور (Lightbox) ===== */
+/* ===== v24: منع زووم سفاري في الآيفون + عارض تكبير الصور (Lightbox Dialog) ===== */
 @media(max-width:768px),(pointer:coarse){
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
   select,
@@ -359,8 +359,9 @@ tr.row-flash{animation:rowFlash 1.6s ease-out}
 .zoomable-photo{cursor:zoom-in;transition:transform .15s,box-shadow .15s}
 .zoomable-photo:hover{transform:scale(1.03);box-shadow:0 4px 12px rgba(21,88,79,.18)}
 
-.lightbox-overlay{position:fixed;inset:0;z-index:99999;background:rgba(10,22,20,.94);display:flex;flex-direction:column;justify-content:space-between;touch-action:none;user-select:none;-webkit-user-select:none}
-.lightbox-overlay[hidden]{display:none!important}
+.lightbox-dialog{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(10,22,20,.96);color:#fff;flex-direction:column;justify-content:space-between;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.lightbox-dialog[open]{display:flex}
+.lightbox-dialog::backdrop{background:rgba(10,22,20,.96)}
 .lightbox-bar{display:flex;justify-content:space-between;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;z-index:2}
 .lightbox-controls{display:flex;gap:8px;align-items:center}
 .lightbox-btn{min-width:42px;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:#fff;border-radius:11px;font-size:18px;font-weight:800;display:grid;place-items:center;backdrop-filter:blur(6px)}

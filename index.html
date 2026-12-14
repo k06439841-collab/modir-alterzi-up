@@ -149,7 +149,7 @@
 </div></div>
 
 <!-- عارض تكبير الصور (Lightbox) -->
-<div class="lightbox-overlay" id="lightboxOverlay" role="dialog" aria-modal="true" aria-label="معاينة الصورة" hidden>
+<dialog class="lightbox-dialog" id="lightboxOverlay" aria-label="معاينة الصورة">
   <div class="lightbox-bar">
     <div class="lightbox-controls">
       <button type="button" class="lightbox-btn" id="lbZoomIn" aria-label="تكبير">＋</button>
@@ -162,7 +162,7 @@
     <img id="lbImage" src="" alt="معاينة مكبرة للصورة" draggable="false">
   </div>
   <p class="lightbox-hint">كبّر بصباعين أو اضغط مرتين للتكبير · اسحب للتحريك</p>
-</div>
+</dialog>
 
 <div id="printArea"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

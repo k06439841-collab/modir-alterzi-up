@@ -1262,7 +1262,7 @@ getSubscriptionState().then(status => {
   if (!status.valid) openSubscriptionModal(true);
 }).catch(() => {});
 
-/* ===== عارض تكبير الصور (Lightbox with Pinch-to-Zoom & Pan) ===== */
+/* ===== عارض تكبير الصور (Lightbox Dialog with Pinch-to-Zoom & Pan) ===== */
 (() => {
   const overlay = $('lightboxOverlay');
   const stage = $('lbStage');
@@ -1294,17 +1294,17 @@ getSubscriptionState().then(status => {
     if (!src) return;
     img.src = src;
     resetZoom(false);
-    overlay.hidden = false;
+    if (!overlay.open) overlay.showModal();
   }
 
   function closeLightbox() {
-    if (overlay.hidden) return;
-    overlay.hidden = true;
+    if (!overlay.open) return;
+    overlay.close();
     img.removeAttribute('src');
     resetZoom(false);
   }
 
-  // فتح الصورة عند الضغط على أي صورة قابلة للتكبير (في تفاصيل الطلب، نموذج الطلب، أو صورة الزبون)
+  // فتح الصورة بضغطة واحدة فوق أي نافذة مفتوحة
   document.addEventListener('click', e => {
     const target = e.target.closest('img.zoomable-photo, .item-thumb img');
     if (!target || target.hidden || !target.src) return;
@@ -1322,13 +1322,10 @@ getSubscriptionState().then(status => {
     if (e.target === stage) closeLightbox();
   });
 
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !overlay.hidden) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      closeLightbox();
-    }
-  }, true);
+  overlay.addEventListener('cancel', e => {
+    e.preventDefault();
+    closeLightbox();
+  });
 
   // دعم اللمس: سحب بصباع واحد + زووم بصباعين + ضغطتين للتكبير
   const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);

@@ -377,3 +377,10 @@ td[data-action="edit"]:hover .customer-name{color:var(--teal);text-decoration:un
 .lightbox-stage{flex:1;display:grid;place-items:center;overflow:hidden;position:relative;padding:8px}
 .lightbox-stage img{max-width:96vw;max-height:78dvh;object-fit:contain;border-radius:12px;transform-origin:center center;will-change:transform}
 .lightbox-hint{margin:0;padding:10px 16px calc(14px + env(safe-area-inset-bottom));text-align:center;color:rgba(255,255,255,.72);font-size:11px;z-index:2}
+
+/* أيقونات موحدة عبر كل الأنظمة (SVG) + زر "+" نظيف بدون كلمة طلب وبدون بادج رمادي */
+.ui-ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;display:inline-block}
+.icon-btn.add-order-btn{background:var(--teal);color:#fff;box-shadow:0 4px 10px rgba(21,88,79,.18)}
+.icon-btn.add-order-btn:hover{background:#11463f}
+.icon-btn.add-order-btn svg,.avatar-cam-badge svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.avatar-cam-badge svg{width:11px;height:11px}

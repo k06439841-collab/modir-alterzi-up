@@ -277,8 +277,8 @@ function renderCustomers() {
     const filled = defs.filter(([k]) => c[k]);
     const mobile = filled.length ? '<details class="mobile-measurements"><summary>المقاسات (' + money(filled.length) + ')</summary><div>' + filled.map(([k, l]) => '<span>' + esc(l) + ': <b>' + esc(c[k]) + '</b></span>').join('') + '</div></details>' : '';
     const avatarHtml = c.photoId
-      ? '<span class="avatar-fallback" data-customer-action="add-photo" data-id="' + esc(c.id) + '" title="إضافة صورة للزبون">' + esc((c.name || '؟').slice(0, 1)) + '<span class="avatar-cam-badge">📷</span></span><img class="profile-avatar zoomable-photo" data-cname="' + esc(c.name) + '" alt="صورة ' + esc(c.name) + '" hidden>'
-      : '<button type="button" class="avatar-fallback add-photo-avatar" data-customer-action="add-photo" data-id="' + esc(c.id) + '" title="إضافة صورة للزبون">' + esc((c.name || '؟').slice(0, 1)) + '<span class="avatar-cam-badge" aria-hidden="true">📷</span></button>';
+      ? '<span class="avatar-fallback" data-customer-action="add-photo" data-id="' + esc(c.id) + '" title="إضافة صورة للزبون">' + esc((c.name || '؟').slice(0, 1)) + '<span class="avatar-cam-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="3"/></svg></span></span><img class="profile-avatar zoomable-photo" data-cname="' + esc(c.name) + '" alt="صورة ' + esc(c.name) + '" hidden>'
+      : '<button type="button" class="avatar-fallback add-photo-avatar" data-customer-action="add-photo" data-id="' + esc(c.id) + '" title="إضافة صورة للزبون">' + esc((c.name || '؟').slice(0, 1)) + '<span class="avatar-cam-badge" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="3"/></svg></span></button>';
 
     row.innerHTML = '<td class="avatar-cell">' + avatarHtml + '</td>' +
       '<td class="col-name"><span class="customer-name" data-customer-action="edit" data-id="' + esc(c.id) + '" role="button" tabindex="0" title="اضغط لتعديل الملف والمقاسات">' + esc(c.name) + '</span>' + mobile + '</td>' +
@@ -286,8 +286,7 @@ function renderCustomers() {
       defs.map(([k]) => '<td class="customer-measure">' + esc(c[k] || '—') + '</td>').join('') +
       '<td class="col-updated">' + dateFmt((c.updatedAt || '').slice(0, 10)) + '</td>' +
       '<td class="col-actions"><div class="profile-actions">' +
-      '<span class="customer-order-count">' + money(count) + ' طلب</span>' +
-      '<button type="button" class="small-action primary" data-customer-action="order" data-id="' + esc(c.id) + '">＋ طلب</button>' +
+      '<button type="button" class="icon-btn add-order-btn" data-customer-action="order" data-id="' + esc(c.id) + '" aria-label="إضافة طلب جديد" title="طلب جديد"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' +
       (c.phone ? '<button type="button" class="icon-btn call" data-customer-action="call" data-id="' + esc(c.id) + '" aria-label="اتصال" title="اتصال"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h3l1.6 4-2 1.4a12 12 0 0 0 5.9 5.9l1.4-2 4 1.6v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.5 5.7 2 2 0 0 1 6.5 3.5Z"/></svg></button>' : '') +
       '<button type="button" class="icon-btn danger" data-customer-action="delete" data-id="' + esc(c.id) + '" aria-label="حذف" title="حذف الزبون"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16"/><path d="M9.5 6.5V4.6a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.9"/><path d="M6.5 6.5 7.4 19a1.4 1.4 0 0 0 1.4 1.3h6.4a1.4 1.4 0 0 0 1.4-1.3l.9-12.5"/><path d="M10.5 10v6.5M13.5 10v6.5"/></svg></button>' +
       '</div></td>';
@@ -1093,7 +1092,7 @@ window.addEventListener('appinstalled', () => {
   $('installBanner').hidden = true;
   $('installButton').hidden = true;
   deferredInstall = null;
-  notify('تم تثبيت التطبيق بنجاح!');
+  notify('تم تثبيت التطبيق بنجاح');
 });
 
 on('installButton', 'click', triggerInstall);

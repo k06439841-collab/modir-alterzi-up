@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#15584f"><meta name="description" content="مدير الترزي لإدارة الزباين وطلبات التفصيل">
-<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png"><link rel="apple-touch-icon" sizes="512x512" href="icon-512.png"><link rel="stylesheet" href="styles.css">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
 <title>مدير الترزي</title></head><body>
 
 <header class="topbar">
@@ -35,7 +35,7 @@
 <main class="page">
   <div class="install-banner" id="installBanner" hidden>
     <div>
-      <strong>📲 ثبّت «مدير الترزي» كتطبيق على جهازك</strong>
+      <strong><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v6M9.5 10.5 12 13l2.5-2.5"/><path d="M10.5 18.5h3"/></svg> ثبّت «مدير الترزي» كتطبيق على جهازك</strong>
       <p>يعمل بدون إنترنت وبسرعة كاملة من الشاشة الرئيسية.</p>
     </div>
     <div class="install-banner-actions">
@@ -98,7 +98,7 @@
 
 <dialog id="customerDialog" class="dialog"><form id="customerForm" novalidate><div class="dialog-head"><div><span class="eyebrow">ملف الزبون</span><h2 id="customerFormTitle">إضافة زبون</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><input type="hidden" id="customerId">
 <div class="form-section"><div class="form-grid two"><label><span>اسم الزبون <b>*</b></span><input id="profileName" required maxlength="100"></label><label><span>رقم الموبايل</span><input id="profilePhone" inputmode="tel" maxlength="30"></label></div></div>
-<div class="form-section image-upload-section"><h3>صورة الزبون</h3><div class="image-picker"><label class="button button-outline">📷 اختيار أو تصوير الزبون<input id="profilePhotoInput" type="file" accept="image/*" hidden></label><input type="hidden" id="profilePhotoId"><img id="profilePhotoPreview" class="form-photo-preview zoomable-photo" alt="معاينة صورة الزبون" hidden></div><div class="image-clear-row" id="clearPhotoRow" hidden><span>إزالة الصورة الحالية</span><button type="button" class="button button-danger" id="clearProfilePhoto">إزالة الصورة</button></div></div><div class="form-section"><h3>المقاسات الحالية بالسنتيمتر</h3><div class="form-grid measurements" id="profileMeasures"></div></div>
+<div class="form-section image-upload-section"><h3>صورة الزبون</h3><div class="image-picker"><label class="button button-outline"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h3l1.5-2.5h7L17 7.5h3a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13.5" r="3.5"/></svg> اختيار أو تصوير الزبون<input id="profilePhotoInput" type="file" accept="image/*" hidden></label><input type="hidden" id="profilePhotoId"><img id="profilePhotoPreview" class="form-photo-preview zoomable-photo" alt="معاينة صورة الزبون" hidden></div><div class="image-clear-row" id="clearPhotoRow" hidden><span>إزالة الصورة الحالية</span><button type="button" class="button button-danger" id="clearProfilePhoto">إزالة الصورة</button></div></div><div class="form-section"><h3>المقاسات الحالية بالسنتيمتر</h3><div class="form-grid measurements" id="profileMeasures"></div></div>
 <div class="form-section"><label><span>ملاحظات عن الزبون</span><textarea id="profileNotes" rows="2" maxlength="1000"></textarea></label></div><p class="form-error" id="customerFormError" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button button-outline" data-close>إلغاء</button><button type="submit" class="button button-primary">حفظ بيانات الزبون</button></div></form></dialog>
 
 <dialog id="detailsDialog" class="dialog details-dialog"><div class="dialog-head"><div><span class="eyebrow">مراجعة الطلب</span><h2 id="detailsTitle">تفاصيل الطلب</h2></div><button type="button" class="icon-button" data-close aria-label="إغلاق">×</button></div><div id="detailsContent" class="details-grid"></div><div id="detailsItems"></div><div class="form-section"><h3>سجل الدفعات</h3><ul class="payments-log" id="detailsPayments"></ul><p class="totals-line" id="detailsTotals"></p><div class="quick-payment" id="quickPayment"><input id="quickAmount" inputmode="decimal" placeholder="مبلغ دفعة جديدة" aria-label="مبلغ دفعة جديدة"><button type="button" class="button button-primary" id="addQuickPayment">تسجيل دفعة</button></div></div><div class="dialog-actions"><button type="button" class="button button-primary" id="detailsWhatsapp">إرسال واتساب</button><button type="button" class="button button-outline" id="detailsReceipt">إرسال إيصال</button><button type="button" class="button button-outline" id="detailsPrint">حفظ PDF</button><button type="button" class="button button-outline" data-close>إغلاق</button></div><p class="pdf-hint">زر «حفظ PDF» بيفتح شاشة الطباعة — من خانة «الوجهة» اختار «حفظ كـ PDF».</p></dialog>

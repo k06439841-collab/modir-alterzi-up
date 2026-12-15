@@ -4,7 +4,6 @@
 /* ===== التخزين ===== */
 const KEYS = { orders: 'galabeya_orders_v1', customers: 'tailor_customers_v1', expenses: 'tailor_expenses_v1', settings: 'tailor_settings_v1' };
 const BACKUP_KEY = 'tailor_last_backup', SNOOZE_KEY = 'tailor_backup_snooze', SAFETY_KEY = 'tailor_before_v4';
-/* v17: مقاسات الخياط بترتيبها وأسمائها اللي طلبها. المفاتيح القديمة اتسابت زي ما هي عشان القيم المحفوظة متضيعش */
 const BASE_MEASURES = [['chest', 'الصدر'], ['neck', 'القب'], ['armhole', 'التقويرة'], ['sleeveWidth', 'وسع الكم'], ['hem', 'وسع الديل'], ['sleeve', 'طول الكم'], ['length', 'الطول صافي'], ['waist', 'البدن'], ['shoulder', 'الكتف'], ['belly', 'كرش'], ['pocket', 'الخزنة']];
 const DEFAULT_SETTINGS = { shopName: '', shopPhone: '', lastNo: 0, extraMeasures: [] };
 
@@ -94,7 +93,6 @@ function findCustomer(name, phone, list = state.customers) {
 }
 const isDuplicate = (c, list) => list.some(x => x.id !== c.id && norm(x.name) === norm(c.name) && phoneKey(x.phone) === phoneKey(c.phone));
 const pickMeasures = src => Object.fromEntries(measures().map(([k]) => [k, String(src[k] ?? '')]));
-/* v17: «وسع الذيل» القديم بقى «وسع الديل». بننقل القيمة لمكانها الجديد ونسيب القديمة زي ما هي (مفيش حاجة بتتمسح) */
 const MEASURE_ALIASES = [['hem', 'x_hem']];
 function migrateMeasures(rec) {
   if (!rec) return rec;
@@ -104,13 +102,10 @@ function migrateMeasures(rec) {
   }
   return out;
 }
-/* v19: «الطول الجانبي» و«الأسورة» و«وسع الذيل» اتشالوا خلاص. بنشيلهم من إعدادات الجهاز
-   عشان ميرجعوش، وبنشيل بس المفاتيح بتاعتهم — أي مقاس إضافي كتبه بنفسه بيفضل زي ما هو */
 const RETIRED_MEASURES = ['x_hem', 'sideLength', 'x_cuff'];
 function migrateMeasureSettings(extra) {
   return (Array.isArray(extra) ? extra : []).filter(m => m && m.key && m.label && !RETIRED_MEASURES.includes(m.key));
 }
-/* v18: رقم «الكم» القديم مكانه «وسع الكم» مش «طول الكم». بننقله مرة واحدة لكل جهاز */
 const SLEEVE_FIX_KEY = 'tailor_sleeve_map_v18';
 const BACKUP_VERSION = 5;
 function moveSleeveToWidth(rec) {
@@ -203,7 +198,6 @@ function openView(view) {
   renderAll();
 }
 const BRAND_TAGLINE = 'الزباين وطلبات التفصيل في مكان واحد';
-/* اسم المحل تحت عنوان التطبيق، ولو مفيش اسم بيرجع للجملة التعريفية */
 function renderBrand() {
   const el = $('brandSubtitle');
   if (el) el.textContent = state.settings.shopName || BRAND_TAGLINE;
@@ -240,17 +234,20 @@ function renderOrders() {
   $('emptyAddButton').hidden = filtered && state.orders.length > 0;
   $('resultCount').textContent = money(rows.length) + ' طلب';
   $('searchHint').classList.toggle('has-query', query);
-  $('searchHint').textContent = query ? 'تم العثور على ' + money(rows.length) + ' طلب مطابق. النتيجة مميزة بالأصفر.' : 'ابحث بالاسم أو الموبايل أو رقم الطلب. النتائج تظهر أثناء الكتابة.';
+  $('searchHint').textContent = query ? 'تم العثور على ' + money(rows.length) + ' طلب مطابق. النتيجة مميزة بالأصفر.' : 'ابحث بالاسم أو الموبايل أو رقم الطلب.';
   body.innerHTML = rows.map(o => {
     const first = o.items[0] || {};
     const status = o.status === 'تم التسليم' ? 'status-done' : o.status === 'جاهز' ? 'status-ready' : 'status-active';
     return '<tr class="' + (query ? 'search-match' : '') + '" data-id="' + esc(o.id) + '">' +
-      '<td><span class="customer-name">' + esc(o.name) + '</span> <span class="order-no">#' + money(o.no) + '</span><span class="customer-phone">' + esc(o.phone || 'بدون رقم') + '</span></td>' +
+      '<td data-action="edit" role="button" tabindex="0" title="اضغط لتعديل الطلب"><span class="customer-name">' + esc(o.name) + '</span> <span class="order-no">#' + money(o.no) + '</span><span class="customer-phone">' + esc(o.phone || 'بدون رقم') + '</span></td>' +
       '<td class="style-cell"><span class="style-title">' + esc(first.style || 'تفصيلة جلابية') + '</span><span class="fabric-text">' + esc(first.fabric || 'القماش غير محدد') + ' · ' + money(pieces(o)) + ' قطعة</span></td>' +
       '<td><span class="delivery-date">' + dateFmt(o.delivery) + '</span>' + (isOverdue(o) ? '<span class="late-badge"><span class="late-clock" aria-hidden="true">◷</span> متأخر</span>' : '') + '</td>' +
       '<td class="amount">' + money(orderTotal(o)) + '</td><td>' + money(orderPaid(o)) + '</td><td class="amount remaining">' + money(orderRemain(o)) + '</td>' +
       '<td><span class="status-pill ' + status + '">' + esc(o.status || 'قيد التنفيذ') + '</span></td>' +
-      '<td><div class="row-actions">' + [['details', 'التفاصيل'], ['edit', 'تعديل'], ['delete', 'حذف']].map(([a, label]) => '<button class="small-action" data-action="' + a + '" data-id="' + esc(o.id) + '">' + label + '</button>').join('') + '</div></td></tr>';
+      '<td><div class="row-actions">' +
+      '<button class="small-action primary" data-action="details" data-id="' + esc(o.id) + '">التفاصيل</button>' +
+      '<button class="icon-btn danger" data-action="delete" data-id="' + esc(o.id) + '" aria-label="حذف الطلب" title="حذف الطلب"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16"/><path d="M9.5 6.5V4.6a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.9"/><path d="M6.5 6.5 7.4 19a1.4 1.4 0 0 0 1.4 1.3h6.4a1.4 1.4 0 0 0 1.4-1.3l.9-12.5"/><path d="M10.5 10v6.5M13.5 10v6.5"/></svg></button>' +
+      '</div></td></tr>';
   }).join('');
   const delivered = state.orders.filter(o => o.status === 'تم التسليم').length;
   $('totalCount').textContent = money(state.orders.length);
@@ -272,23 +269,37 @@ function renderCustomers() {
   $('customerCount').textContent = money(list.length) + ' زبون';
   $('customersEmpty').hidden = list.length > 0;
   $('customerSearchHint').classList.toggle('has-query', query);
-  $('customerSearchHint').textContent = query ? 'تم العثور على ' + money(list.length) + ' زبون. الاسم المطابق مميز بالأصفر.' : 'ابحث بالاسم أو الموبايل لعرض ملف الزبون ومقاساته.';
+  $('customerSearchHint').textContent = query ? 'تم العثور على ' + money(list.length) + ' زبون. اضغط على الصورة لتكبيرها، أو الاسم لتعديل المقاسات.' : 'اضغط على الصورة لتكبيرها، أو على الاسم لتعديل الملف والمقاسات.';
   for (const c of list) {
     const row = document.createElement('tr');
     if (query) row.className = 'customer-match';
     const count = state.orders.filter(o => o.customerId === c.id).length;
     const filled = defs.filter(([k]) => c[k]);
-    const mobile = filled.length ? '<details class="mobile-measurements"><summary>المقاسات</summary><div>' + filled.map(([k, l]) => '<span>' + esc(l) + ': <b>' + esc(c[k]) + '</b></span>').join('') + '</div></details>' : '';
-    row.innerHTML = '<td class="avatar-cell"><span class="avatar-fallback">' + esc((c.name || '؟').slice(0, 1)) + '</span><img class="profile-avatar" alt="صورة ' + esc(c.name) + '" hidden></td>' +
-      '<td class="col-name"><span class="customer-name">' + esc(c.name) + '</span>' + mobile + '</td>' +
+    const mobile = filled.length ? '<details class="mobile-measurements"><summary>المقاسات (' + money(filled.length) + ')</summary><div>' + filled.map(([k, l]) => '<span>' + esc(l) + ': <b>' + esc(c[k]) + '</b></span>').join('') + '</div></details>' : '';
+    const avatarHtml = c.photoId
+      ? '<span class="avatar-fallback" data-customer-action="add-photo" data-id="' + esc(c.id) + '" title="إضافة صورة للزبون">' + esc((c.name || '؟').slice(0, 1)) + '<span class="avatar-cam-badge">📷</span></span><img class="profile-avatar zoomable-photo" data-cname="' + esc(c.name) + '" alt="صورة ' + esc(c.name) + '" hidden>'
+      : '<button type="button" class="avatar-fallback add-photo-avatar" data-customer-action="add-photo" data-id="' + esc(c.id) + '" title="إضافة صورة للزبون">' + esc((c.name || '؟').slice(0, 1)) + '<span class="avatar-cam-badge" aria-hidden="true">📷</span></button>';
+
+    row.innerHTML = '<td class="avatar-cell">' + avatarHtml + '</td>' +
+      '<td class="col-name"><span class="customer-name" data-customer-action="edit" data-id="' + esc(c.id) + '" role="button" tabindex="0" title="اضغط لتعديل الملف والمقاسات">' + esc(c.name) + '</span>' + mobile + '</td>' +
       '<td class="col-phone customer-phone">' + esc(c.phone || '—') + '</td>' +
       defs.map(([k]) => '<td class="customer-measure">' + esc(c[k] || '—') + '</td>').join('') +
       '<td class="col-updated">' + dateFmt((c.updatedAt || '').slice(0, 10)) + '</td>' +
-      '<td class="col-actions"><div class="profile-actions"><span class="customer-order-count">' + money(count) + ' طلب</span>' + [['order', 'طلب جديد'], ['edit', 'تعديل المقاسات'], ['delete', 'حذف']].map(([a, label]) => '<button class="small-action" data-customer-action="' + a + '" data-id="' + esc(c.id) + '">' + label + '</button>').join('') + '</div></td>';
+      '<td class="col-actions"><div class="profile-actions">' +
+      '<span class="customer-order-count">' + money(count) + ' طلب</span>' +
+      '<button type="button" class="small-action primary" data-customer-action="order" data-id="' + esc(c.id) + '">＋ طلب</button>' +
+      (c.phone ? '<button type="button" class="icon-btn call" data-customer-action="call" data-id="' + esc(c.id) + '" aria-label="اتصال" title="اتصال"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h3l1.6 4-2 1.4a12 12 0 0 0 5.9 5.9l1.4-2 4 1.6v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.5 5.7 2 2 0 0 1 6.5 3.5Z"/></svg></button>' : '') +
+      '<button type="button" class="icon-btn danger" data-customer-action="delete" data-id="' + esc(c.id) + '" aria-label="حذف" title="حذف الزبون"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16"/><path d="M9.5 6.5V4.6a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.9"/><path d="M6.5 6.5 7.4 19a1.4 1.4 0 0 0 1.4 1.3h6.4a1.4 1.4 0 0 0 1.4-1.3l.9-12.5"/><path d="M10.5 10v6.5M13.5 10v6.5"/></svg></button>' +
+      '</div></td>';
     cb.appendChild(row);
     if (c.photoId) {
       const img = row.querySelector('.profile-avatar');
-      loadPreview(c.photoId, img).then(() => { if (!img.hidden) row.querySelector('.avatar-fallback').hidden = true; });
+      loadPreview(c.photoId, img).then(() => {
+        if (!img.hidden) {
+          const fb = row.querySelector('.avatar-fallback');
+          if (fb) fb.hidden = true;
+        }
+      });
     }
   }
 }
@@ -318,7 +329,6 @@ function addExpense(e) {
   }
 }
 
-/* كل قطعة ليها صورها: photoIds = الصور المحفوظة، pendingPhotos = صور لسه متحفظتش */
 const emptyItem = () => ({ id: id('ITM'), qty: '1', price: '', style: '', fabric: '', photoIds: [], pendingPhotos: [] });
 const emptyPayment = () => ({ id: id('PAY'), date: dateKey(), amount: '', note: '' });
 const itemPhotoIds = it => Array.isArray(it && it.photoIds) ? it.photoIds.filter(Boolean) : (it && it.fabricPhotoId ? [it.fabricPhotoId] : []);
@@ -376,7 +386,6 @@ function draftTotals() {
 function updateTotals() {
   const { total, paid } = draftTotals();
   $('orderTotals').textContent = 'الإجمالي: ' + money(total) + ' · المدفوع: ' + money(paid) + ' · المتبقي: ' + money(Math.max(0, round(total - paid)));
-  /* مجموع كل قطعة على حدة + صندوق الإجمالي تحت قسم القطع */
   const cards = $('itemsList').children;
   draftItems.forEach((it, i) => {
     const cell = cards[i] && cards[i].querySelector('[data-subtotal]');
@@ -402,7 +411,7 @@ function suggestByPhone() {
   const matches = p.length >= 8 ? state.customers.filter(c => phoneKey(c.phone) === p && norm(c.name) !== name) : [];
   $('phoneMatches').innerHTML = matches.length ? '<span>مسجل على هذا الرقم:</span>' + matches.map(c => '<button type="button" class="small-action" data-pick="' + esc(c.id) + '">' + esc(c.name) + '</button>').join('') : '';
 }
-/* ===== نموذج الطلب على خطوات: الزبون ← المقاسات ← القطع ← الدفع ===== */
+
 let orderStep = 1;
 const ORDER_STEPS = 4;
 function updateExtraHint() {
@@ -493,12 +502,10 @@ async function submitOrder(e) {
   const previous = state.orders.find(o => o.id === $('orderId').value);
   const selected = state.customers.find(c => c.id === $('customerSelect').value);
   const sameAsBefore = previous && norm(previous.name) === norm(name);
-  /* ملف الزبون بيتحفظ تلقائيًا مع كل طلب، من غير أي اختيار: الاسم والموبايل والمقاسات */
   const useSelected = selected && (norm(selected.name) === norm(name) || (sameAsBefore && previous.customerId === selected.id));
   let customers = state.customers.slice(), profile = useSelected ? selected : findCustomer(name, phone);
   const keepUnlinked = !profile && sameAsBefore && previous.customerId === '' && phoneKey(previous.phone) === phoneKey(phone);
   if (profile) {
-    /* المقاس اللي اتساب فاضي في الطلب مش بيمسح المقاس القديم المحفوظ */
     const filled = { ...values };
     measures().forEach(([k]) => { if (String(filled[k] ?? '').trim() === '') filled[k] = profile[k] ?? ''; });
     const updated = { ...profile, name, phone, ...filled, updatedAt: new Date().toISOString() };
@@ -546,7 +553,7 @@ async function submitOrder(e) {
   }
 }
 
-function openCustomerForm(c = null) {
+function openCustomerForm(c = null, triggerPhotoPicker = false) {
   $('customerForm').reset();
   showError('customerFormError', '');
   $('customerFormTitle').textContent = c ? 'تعديل ملف الزبون' : 'إضافة زبون';
@@ -557,9 +564,16 @@ function openCustomerForm(c = null) {
   measureInputs($('profileMeasures'), 'profile_', c || {});
   customerPhoto = null; clearCustomerPhoto = false;
   setPreview($('profilePhotoPreview'), null);
-  loadPreview(c?.photoId, $('profilePhotoPreview'));
+  if ($('clearPhotoRow')) $('clearPhotoRow').hidden = !c?.photoId;
+  if (c?.photoId) {
+    loadPreview(c.photoId, $('profilePhotoPreview'));
+  }
   $('customerDialog').showModal();
-  $('profileName').focus();
+  if (triggerPhotoPicker) {
+    setTimeout(() => { try { $('profilePhotoInput').click(); } catch {} }, 60);
+  } else {
+    $('profileName').focus();
+  }
 }
 async function submitCustomer(e) {
   e.preventDefault();
@@ -637,7 +651,6 @@ function sendWhatsapp(o) {
   if (p.startsWith('0')) p = '2' + p;
   window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(whatsappText(o)), '_blank', 'noopener');
 }
-/* إيصال A4 للطباعة وللحفظ كـ PDF — نص عربي حقيقي بيتشكّل بمحرّك الجهاز، فمفيش خط محمّل ولا ملف زيادة */
 function receiptSheetHTML(o) {
   const shop = state.settings.shopName || 'إيصال تفصيل';
   const filled = measures().filter(([k]) => String(o[k] ?? '').trim() !== '');
@@ -669,7 +682,6 @@ function printReceipt(o) {
   window.print();
 }
 
-/* ===== شاشة نجاح الحفظ ===== */
 let successOrderId = '';
 function showSuccess(o) {
   successOrderId = o.id;
@@ -693,7 +705,6 @@ function closeSuccess() {
 }
 function successOrder() { return state.orders.find(x => x.id === successOrderId); }
 
-/* ===== الإيصال الإلكتروني (صورة تُرسل للعميل على واتساب) ===== */
 const RECEIPT_W = 760, RECEIPT_PAD = 36, RECEIPT_SCALE = 2;
 const RECEIPT_FONT = '"Cairo", "Segoe UI", Tahoma, Arial, sans-serif';
 
@@ -704,7 +715,6 @@ function fitText(ctx, text, max) {
   while (out.length > 1 && ctx.measureText(out + '…').width > max) out = out.slice(0, -1);
   return out + '…';
 }
-/* يبني وصف الإيصال سطرًا سطرًا، وكل سطر له ارتفاعه، والقماش بيتقاس على المجموع */
 function receiptOps(o) {
   const ops = [], shop = state.settings.shopName || 'إيصال تفصيل';
   const text = (v, size, color, h, align = 'right', weight = '600') => ops.push({ t: 'text', v, f: weight + ' ' + size + 'px ' + RECEIPT_FONT, c: color, h, align });
@@ -804,7 +814,6 @@ function openReceiptWhatsapp(o) {
   window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(receiptMessage(o)), '_blank', 'noopener');
   return true;
 }
-/* يجهّز الصورة ويشاركها لو المتصفح بيسمح، وإلا بينزّلها ويفتح واتساب بنص الإيصال */
 function sendReceipt(o) {
   let file;
   try {
@@ -844,10 +853,11 @@ function submitSettings(e) {
 }
 function renderBackupBanner() {
   const last = Number(localStorage.getItem(BACKUP_KEY)) || 0, snooze = Number(localStorage.getItem(SNOOZE_KEY)) || 0;
-  const hasData = state.orders.length || state.customers.length || state.expenses.length;
+  const totalRecords = state.orders.length + state.customers.length + state.expenses.length;
+  const hasEnoughData = totalRecords >= 5;
   const days = Math.floor((Date.now() - last) / 864e5);
-  $('backupBanner').hidden = !hasData || (last && days < 7) || Date.now() < snooze;
-  $('backupText').textContent = last ? 'آخر نسخة احتياطية من ' + money(days) + ' يوم. نزّل نسخة جديدة.' : 'لم تأخذ نسخة احتياطية بعد. لو اتمسحت بيانات المتصفح هتضيع الطلبات.';
+  $('backupBanner').hidden = !hasEnoughData || (last && days < 7) || Date.now() < snooze;
+  $('backupText').textContent = last ? 'آخر نسخة احتياطية من ' + money(days) + ' يوم. نزّل نسخة جديدة.' : 'سجلت شغل كويس! نزّل نسخة احتياطية عشان تحفظ بياناتك.';
   $('lastBackupLabel').textContent = last ? 'آخر نسخة: ' + dateFmt(dateKey(new Date(last))) : 'لا توجد نسخة احتياطية بعد';
 }
 const blobToDataUrl = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
@@ -914,21 +924,31 @@ on('clearSearch', 'click', () => {
 on('customerClearButton', 'click', () => { $('customerNameSearch').value = ''; $('customerPhoneSearch').value = ''; renderCustomers(); });
 
 on('ordersBody', 'click', e => {
-  const b = e.target.closest('button[data-action]'); if (!b) return;
-  const o = state.orders.find(x => x.id === b.dataset.id); if (!o) return;
-  if (b.dataset.action === 'details') openDetails(o);
-  if (b.dataset.action === 'whatsapp') sendWhatsapp(o);
-  if (b.dataset.action === 'edit') openOrderForm(o);
-  if (b.dataset.action === 'delete' && confirm('تحذف طلب ' + o.name + '؟ دفعاته ستخرج من التقرير الشهري.')) {
+  const b = e.target.closest('[data-action]'); if (!b) return;
+  const host = b.closest('[data-id]');
+  const oid = b.dataset.id || (host && host.dataset.id);
+  const o = state.orders.find(x => x.id === oid); if (!o) return;
+  const act = b.dataset.action;
+  if (act === 'details') openDetails(o);
+  if (act === 'whatsapp') sendWhatsapp(o);
+  if (act === 'edit') openOrderForm(o);
+  if (act === 'delete' && confirm('تحذف طلب ' + o.name + '؟ دفعاته ستخرج من التقرير الشهري.')) {
     if (save({ orders: state.orders.filter(x => x.id !== o.id) })) { o.items.forEach(it => itemPhotoIds(it).forEach(removePhoto)); renderAll(); notify('تم حذف الطلب.'); }
   }
 });
 on('customersBody', 'click', e => {
-  const b = e.target.closest('button[data-customer-action]'); if (!b) return;
+  const b = e.target.closest('[data-customer-action]'); if (!b) return;
   const c = state.customers.find(x => x.id === b.dataset.id); if (!c) return;
-  if (b.dataset.customerAction === 'edit') openCustomerForm(c);
-  if (b.dataset.customerAction === 'order') { openView('ordersView'); openOrderForm(null, c); }
-  if (b.dataset.customerAction === 'delete' && confirm('حذف ملف ' + c.name + ' من قائمة الزباين؟ الطلبات القديمة ستبقى محفوظة.')) {
+  const act = b.dataset.customerAction;
+  if (act === 'edit') openCustomerForm(c, false);
+  if (act === 'add-photo') openCustomerForm(c, true);
+  if (act === 'order') { openView('ordersView'); openOrderForm(null, c); }
+  if (act === 'call') {
+    const p = phoneKey(c.phone);
+    if (p.length < 8) return notify('مفيش رقم موبايل صحيح.');
+    window.location.href = 'tel:' + (p.startsWith('0') ? '+2' + p : p);
+  }
+  if (act === 'delete' && confirm('حذف ملف ' + c.name + ' من قائمة الزباين؟ الطلبات القديمة ستبقى محفوظة.')) {
     const orders = state.orders.map(o => o.customerId === c.id ? { ...o, customerId: '' } : o);
     if (save({ orders, customers: state.customers.filter(x => x.id !== c.id) })) { removePhoto(c.photoId); renderAll(); notify('تم حذف ملف الزبون.'); }
   }
@@ -939,7 +959,6 @@ on('nextStep', 'click', nextOrderStep);
 on('prevStep', 'click', () => showOrderStep(orderStep - 1, true));
 on('orderStepper', 'click', e => { const b = e.target.closest('[data-step-tab]'); if (b) showOrderStep(Number(b.dataset.stepTab), true); });
 on('deliveryDate', 'change', updateExtraHint);
-/* Enter في أي خانة بينقل للخطوة اللي بعدها بدل ما يحفظ الطلب على طول */
 on('orderForm', 'keydown', e => {
   if (e.key !== 'Enter' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON') return;
   if (orderStep >= ORDER_STEPS) return;
@@ -984,11 +1003,22 @@ on('paymentsList', 'click', e => {
 on('customerForm', 'submit', submitCustomer);
 on('profilePhotoInput', 'change', async e => {
   const file = e.target.files?.[0]; if (!file) return;
-  try { customerPhoto = await compressPhoto(file); clearCustomerPhoto = false; setPreview($('profilePhotoPreview'), customerPhoto); } catch { notify('تعذر فتح الصورة. اختر صورة بصيغة JPG أو PNG.'); }
+  try {
+    customerPhoto = await compressPhoto(file);
+    clearCustomerPhoto = false;
+    setPreview($('profilePhotoPreview'), customerPhoto);
+    if ($('clearPhotoRow')) $('clearPhotoRow').hidden = false;
+  } catch { notify('تعذر فتح الصورة. اختر صورة بصيغة JPG أو PNG.'); }
 });
 on('clearProfilePhoto', 'click', () => {
   if (!$('profilePhotoPreview').src) return notify('لا توجد صورة لإزالتها.');
-  if (confirm('هل أنت متأكد من إزالة صورة الزبون؟')) { customerPhoto = null; clearCustomerPhoto = true; $('profilePhotoInput').value = ''; setPreview($('profilePhotoPreview'), null); }
+  if (confirm('هل أنت متأكد من إزالة صورة الزبون؟')) {
+    customerPhoto = null;
+    clearCustomerPhoto = true;
+    $('profilePhotoInput').value = '';
+    setPreview($('profilePhotoPreview'), null);
+    if ($('clearPhotoRow')) $('clearPhotoRow').hidden = true;
+  }
 });
 
 const withDetails = fn => () => { const o = state.orders.find(x => x.id === detailsId); if (o) fn(o); };
@@ -1027,7 +1057,7 @@ try { localStorage.removeItem('tailor_pin_v1'); } catch {}
 startupUpgrade();
 renderAll();
 
-/* ===== نظام تثبيت التطبيق (يظهر فور فتح الرابط) ===== */
+/* ===== نظام تثبيت التطبيق ===== */
 const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
 
@@ -1075,12 +1105,11 @@ on('dismissInstallBtn', 'click', () => {
 
 setTimeout(showInstallPromptUI, 600);
 
-/* ===== نظام الاشتراك والتفعيل (نسخة العميل المؤمنة) ===== */
-const DEVELOPER_PHONE = '201003935491'; // رقم واتساب المطوّر بصيغة دولية
+/* ===== نظام الاشتراك والتفعيل ===== */
+const DEVELOPER_PHONE = '201003935491';
 const SUB_KEY = 'tailor_subscription_v1';
 const TRIAL_DAYS = 7;
 const TRIAL_META_ID = 'trial_start';
-/* المفتاح العام فقط. التطبيق بيتحقق من الأكواد، ومش شايل أي سر يخليه يولّد كود. */
 const ACTIVATION_PUBLIC_KEY = { kty: 'EC', crv: 'P-256', x: 'OZ_8zLqEmJlDln-eC4hAcUoVR2CK5kXLTNttgOk_Rbs', y: 'Z6HKhc63FBtEDbKvaIStxjxo0_HRguMnhCz5wdaoi20' };
 const KEY_SIG_BYTES = 64;
 
@@ -1093,7 +1122,6 @@ function getDeviceId() {
   return devId;
 }
 
-/* ===== التحقق من كود التفعيل TM2 ===== */
 const subtleCrypto = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto.subtle : null;
 let activationPublicKeyPromise = null;
 function activationPublicKey() {
@@ -1109,7 +1137,6 @@ function b64urlBytes(v) {
 const cleanKey = v => String(v || '').replace(/\s+/g, '');
 const isTm2 = key => /^TM2-/i.test(String(key || '').trim());
 
-/* يرجّع تاريخ الانتهاء لو الكود سليم وبيخص الجهاز ده، وإلا null */
 async function verifyActivation(deviceId, key) {
   const parts = /^TM2-([0-9A-Z]{8,12})-(.+)$/i.exec(cleanKey(key));
   if (!parts) return null;
@@ -1125,8 +1152,6 @@ async function verifyActivation(deviceId, key) {
   } catch { return null; }
 }
 
-/* الكود القديم TM-<exp>-<sig> مبقى التطبيق يقدر يتحقق منه بعد شيل السر المشترك،
-   فبنسيبه شغال للجهاز اللي كان مفعّل بيه قبل التحديث، وبنسجّل تاريخ انتهائه مرة واحدة. */
 function legacyKeyExpiry(key) {
   const m = /^TM-([0-9A-Z]+)-([0-9A-Z]{4,})$/i.exec(cleanKey(key));
   if (!m) return 0;
@@ -1134,7 +1159,6 @@ function legacyKeyExpiry(key) {
   return Number.isFinite(exp) && exp > 0 ? exp : 0;
 }
 
-/* ===== حماية الفترة التجريبية (localStorage + IndexedDB) ===== */
 function idbMeta(mode, work) {
   return db().then(d => new Promise((resolve, reject) => {
     if (!d.objectStoreNames.contains('meta')) return resolve(undefined);
@@ -1147,7 +1171,6 @@ const getMeta = k => idbMeta('readonly', s => s.get(k)).then(r => (r ? r.value :
 const setMeta = (k, v) => idbMeta('readwrite', s => s.put({ id: k, value: v })).catch(() => {});
 
 let subState = { sub: null, start: 0, ready: null };
-/* يقرأ حالة الاشتراك مرة واحدة، ويثبّت أقدم بداية تجربة معروفة في المكانين */
 function loadSubscription() {
   if (subState.ready) return subState.ready;
   subState.ready = (async () => {
@@ -1257,7 +1280,6 @@ on('subForm', 'submit', async e => {
   notify('تم تفعيل الاشتراك بنجاح!');
 });
 
-// فحص الاشتراك عند فتح التطبيق
 getSubscriptionState().then(status => {
   if (!status.valid) openSubscriptionModal(true);
 }).catch(() => {});
@@ -1267,6 +1289,7 @@ getSubscriptionState().then(status => {
   const overlay = $('lightboxOverlay');
   const stage = $('lbStage');
   const img = $('lbImage');
+  const titleEl = $('lbTitle');
   if (!overlay || !stage || !img) return;
 
   let scale = 1, tx = 0, ty = 0;
@@ -1290,9 +1313,10 @@ getSubscriptionState().then(status => {
     applyTransform(smooth);
   }
 
-  function openLightbox(src) {
+  function openLightbox(src, caption = '') {
     if (!src) return;
     img.src = src;
+    if (titleEl) titleEl.textContent = caption;
     resetZoom(false);
     if (!overlay.open) overlay.showModal();
   }
@@ -1301,16 +1325,16 @@ getSubscriptionState().then(status => {
     if (!overlay.open) return;
     overlay.close();
     img.removeAttribute('src');
+    if (titleEl) titleEl.textContent = '';
     resetZoom(false);
   }
 
-  // فتح الصورة بضغطة واحدة فوق أي نافذة مفتوحة
   document.addEventListener('click', e => {
     const target = e.target.closest('img.zoomable-photo, .item-thumb img');
     if (!target || target.hidden || !target.src) return;
     e.preventDefault();
     e.stopPropagation();
-    openLightbox(target.src);
+    openLightbox(target.src, target.dataset.cname || '');
   });
 
   $('lbClose').addEventListener('click', closeLightbox);
@@ -1327,7 +1351,6 @@ getSubscriptionState().then(status => {
     closeLightbox();
   });
 
-  // دعم اللمس: سحب بصباع واحد + زووم بصباعين + ضغطتين للتكبير
   const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
   stage.addEventListener('touchstart', e => {
@@ -1370,7 +1393,6 @@ getSubscriptionState().then(status => {
     if (e.touches.length === 0) dragging = false;
   });
 
-  // دعم الماوس للكمبيوتر (عجلة الماوس + السحب)
   stage.addEventListener('wheel', e => {
     e.preventDefault();
     setZoom(scale + (e.deltaY < 0 ? 0.35 : -0.35), false);

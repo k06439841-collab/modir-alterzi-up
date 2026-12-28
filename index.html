@@ -113,23 +113,25 @@
     </div>
     <div class="form-section">
       <div class="sub-status-box" id="subStatusBox"></div>
+      <p class="image-note" id="subSyncInfo" style="margin-top:6px"></p>
       <div class="device-id-card">
         <span>رقم الجهاز الخاص بك (أرسله للمطور للتفعيل):</span>
         <div class="device-id-row">
           <strong id="deviceIdDisplay">---</strong>
           <button type="button" class="button button-quiet" id="copyDeviceIdBtn">نسخ الرقم</button>
+          <button type="button" class="button button-outline" id="syncSubBtn">تحديث الحالة</button>
           <button type="button" class="button button-primary" id="whatsappSubBtn">طلب التفعيل واتساب</button>
         </div>
       </div>
     </div>
     <div class="form-section">
       <label><span>أدخل كود التفعيل</span>
-        <input id="activationKeyInput" placeholder="الصق الكود هنا (TM2-...)" dir="ltr" autocomplete="off" spellcheck="false" style="text-align:center;font-weight:700">
+        <input id="activationKeyInput" placeholder="الصق الكود هنا (TRZ-... أو TM3-...)" dir="ltr" autocomplete="off" spellcheck="false" style="text-align:center;font-weight:700">
       </label>
       <div class="device-id-row" style="margin-top:8px">
         <button type="button" class="button button-quiet" id="pasteKeyBtn">لصق الكود من الحافظة</button>
       </div>
-      <p class="image-note" style="margin-top:8px">الكود طويل شوية، الأسهل تنسخه من رسالة واتساب وتلصقه هنا بدل ما تكتبه بإيدك.</p>
+      <p class="image-note" style="margin-top:8px">يمكنك التفعيل بالكود القصير أو الأوفلاين، أو سيُفعَّل جهازك تلقائياً فور قيام المطور بتفعيله من السحابة.</p>
     </div>
     <p class="form-error" id="subError" role="alert" hidden></p>
     <div class="dialog-actions">

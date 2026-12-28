@@ -849,6 +849,7 @@ function submitSettings(e) {
   closeDialog($('settingsDialog'));
   renderAll();
   notify('تم حفظ الإعدادات.');
+  if (typeof syncCloudSubscription === 'function') syncCloudSubscription({ silent: true });
 }
 function renderBackupBanner() {
   const last = Number(localStorage.getItem(BACKUP_KEY)) || 0, snooze = Number(localStorage.getItem(SNOOZE_KEY)) || 0;
@@ -1104,28 +1105,40 @@ on('dismissInstallBtn', 'click', () => {
 
 setTimeout(showInstallPromptUI, 600);
 
-/* ===== نظام الاشتراك والتفعيل ===== */
-const DEVELOPER_PHONE = '201003935491';
+/* ===== نظام الاشتراك والتفعيل السحابي (Offline-First) ===== */
+const SUB_API_URL = 'https://kylqswqlggzajnoyfmqh.supabase.co/functions/v1/subscription-api';
+const SUB_PUBLISHABLE_KEY = 'sb_publishable_b-AspUjtuypfYZkPugCsng_IBR67gV7';
+const APP_VERSION = 'v28';
+let DEVELOPER_PHONE = '201003935491';
 const SUB_KEY = 'tailor_subscription_v1';
 const TRIAL_DAYS = 7;
 const TRIAL_META_ID = 'trial_start';
+const DEVICE_META_ID = 'device_id';
+const LEASE_META_ID = 'signed_lease';
+const MAX_TIME_META_ID = 'max_seen_time';
 const ACTIVATION_PUBLIC_KEY = { kty: 'EC', crv: 'P-256', x: 'OZ_8zLqEmJlDln-eC4hAcUoVR2CK5kXLTNttgOk_Rbs', y: 'Z6HKhc63FBtEDbKvaIStxjxo0_HRguMnhCz5wdaoi20' };
+const SERVER_LEASE_PUBLIC_KEY = { kty: 'EC', crv: 'P-256', x: 'vZtzZB3tfpsqRaNMsqbO10RRSGsmarKUyuKe3Uj3XcY', y: 'keyi0CRKmNbQwAuzuPxnAlNDuT70Nd1-1vlBj1vS-BQ' };
 const KEY_SIG_BYTES = 64;
 
 function getDeviceId() {
   let devId = localStorage.getItem('tailor_device_id');
   if (!devId) {
     devId = 'DEV-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    localStorage.setItem('tailor_device_id', devId);
+    try { localStorage.setItem('tailor_device_id', devId); } catch {}
   }
   return devId;
 }
 
 const subtleCrypto = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto.subtle : null;
 let activationPublicKeyPromise = null;
+let serverLeasePublicKeyPromise = null;
 function activationPublicKey() {
   if (!subtleCrypto) return Promise.reject(new Error('no-webcrypto'));
   return activationPublicKeyPromise || (activationPublicKeyPromise = subtleCrypto.importKey('jwk', ACTIVATION_PUBLIC_KEY, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']));
+}
+function serverLeasePublicKey() {
+  if (!subtleCrypto) return Promise.reject(new Error('no-webcrypto'));
+  return serverLeasePublicKeyPromise || (serverLeasePublicKeyPromise = subtleCrypto.importKey('jwk', SERVER_LEASE_PUBLIC_KEY, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']));
 }
 function b64urlBytes(v) {
   const s = String(v).replace(/-/g, '+').replace(/_/g, '/'), pad = s.length % 4 ? '='.repeat(4 - s.length % 4) : '';
@@ -1135,9 +1148,24 @@ function b64urlBytes(v) {
 }
 const cleanKey = v => String(v || '').replace(/\s+/g, '');
 const isTm2 = key => /^TM2-/i.test(String(key || '').trim());
+const isTm3 = key => /^TM3-/i.test(String(key || '').trim());
 
 async function verifyActivation(deviceId, key) {
-  const parts = /^TM2-([0-9A-Z]{8,12})-(.+)$/i.exec(cleanKey(key));
+  const cleaned = cleanKey(key);
+  const m3 = /^TM3-([0-9A-Z]{8,12})-(.+)$/i.exec(cleaned);
+  if (m3) {
+    const exp = parseInt(m3[1], 36);
+    if (!Number.isFinite(exp) || exp <= 0) return null;
+    let sig;
+    try { sig = b64urlBytes(m3[2]); } catch { return null; }
+    if (sig.length !== KEY_SIG_BYTES) return null;
+    try {
+      const pub = await serverLeasePublicKey();
+      const ok = await subtleCrypto.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, new TextEncoder().encode(`TM3|${deviceId}|${exp}`));
+      return ok ? exp : null;
+    } catch { return null; }
+  }
+  const parts = /^TM2-([0-9A-Z]{8,12})-(.+)$/i.exec(cleaned);
   if (!parts) return null;
   const exp = parseInt(parts[1], 36);
   if (!Number.isFinite(exp) || exp <= 0) return null;
@@ -1148,6 +1176,22 @@ async function verifyActivation(deviceId, key) {
     const pub = await activationPublicKey();
     const ok = await subtleCrypto.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, new TextEncoder().encode(`TM2|${deviceId}|${exp}`));
     return ok ? exp : null;
+  } catch { return null; }
+}
+
+async function verifySignedLease(deviceId, bundle) {
+  if (!bundle || !bundle.lease || !bundle.sig) return null;
+  const l = bundle.lease;
+  if (String(l.deviceId || '').toUpperCase() !== String(deviceId || '').toUpperCase()) return null;
+  if (!subtleCrypto) return null;
+  let sig;
+  try { sig = b64urlBytes(bundle.sig); } catch { return null; }
+  if (sig.length !== KEY_SIG_BYTES) return null;
+  const canonical = `LEASE1|${l.deviceId}|${l.status}|${l.isLifetime ? 1 : 0}|${l.exp}|${l.serverTime}`;
+  try {
+    const pub = await serverLeasePublicKey();
+    const ok = await subtleCrypto.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, new TextEncoder().encode(canonical));
+    return ok ? l : null;
   } catch { return null; }
 }
 
@@ -1169,79 +1213,248 @@ function idbMeta(mode, work) {
 const getMeta = k => idbMeta('readonly', s => s.get(k)).then(r => (r ? r.value : undefined)).catch(() => undefined);
 const setMeta = (k, v) => idbMeta('readwrite', s => s.put({ id: k, value: v })).catch(() => {});
 
-let subState = { sub: null, start: 0, ready: null };
+let subState = { sub: null, start: 0, maxSeenTime: 0, syncing: false, lastSyncOk: false, ready: null };
+
+function persistSub(sub) {
+  try { localStorage.setItem(SUB_KEY, JSON.stringify(sub)); } catch {}
+  if (sub.leaseBundle) setMeta(LEASE_META_ID, sub.leaseBundle);
+  if (sub.maxSeenTime) setMeta(MAX_TIME_META_ID, sub.maxSeenTime);
+}
+
 function loadSubscription() {
   if (subState.ready) return subState.ready;
   subState.ready = (async () => {
+    // Restore device ID from IndexedDB if localStorage was cleared
+    const dbDevId = await getMeta(DEVICE_META_ID);
+    const localDevId = localStorage.getItem('tailor_device_id');
+    const resolvedDevId = dbDevId || localDevId || getDeviceId();
+    if (localDevId !== resolvedDevId) { try { localStorage.setItem('tailor_device_id', resolvedDevId); } catch {} }
+    if (dbDevId !== resolvedDevId) setMeta(DEVICE_META_ID, resolvedDevId);
+
     let sub = readJson(SUB_KEY, null);
     if (!sub || typeof sub !== 'object' || Array.isArray(sub)) sub = {};
+
     const now = Date.now(), limit = now + 864e5;
     const fromLocal = Number(sub.trialStart) || 0;
     const fromDb = Number(await getMeta(TRIAL_META_ID)) || 0;
     const known = [fromLocal, fromDb].filter(v => v > 0 && v <= limit);
     const start = known.length ? Math.min(...known) : now;
+
+    // Restore signed lease from IndexedDB if missing or older in localStorage
+    const dbLease = await getMeta(LEASE_META_ID);
+    if (dbLease?.lease?.serverTime && (!sub.leaseBundle?.lease?.serverTime || dbLease.lease.serverTime > sub.leaseBundle.lease.serverTime)) {
+      sub.leaseBundle = dbLease;
+    }
+
+    // Track monotonic max seen timestamp (catches Windows clock rollback)
+    const dbMaxTime = Number(await getMeta(MAX_TIME_META_ID)) || 0;
+    const leaseServerTime = Number(sub.leaseBundle?.lease?.serverTime) || 0;
+    const maxSeen = Math.max(now, Number(sub.maxSeenTime) || 0, dbMaxTime, leaseServerTime);
+    sub.maxSeenTime = maxSeen;
+
     let changed = false;
     if (Number(sub.trialStart) !== start) { sub.trialStart = start; changed = true; }
-    if (sub.key && !isTm2(sub.key) && !Number(sub.legacyExp)) {
+    if (sub.key && !isTm2(sub.key) && !isTm3(sub.key) && !Number(sub.legacyExp)) {
       const exp = legacyKeyExpiry(sub.key);
       if (exp) { sub.legacyExp = exp; changed = true; }
     }
-    if (changed) { try { localStorage.setItem(SUB_KEY, JSON.stringify(sub)); } catch {} }
+    if (changed || dbMaxTime !== maxSeen || !localStorage.getItem(SUB_KEY)) {
+      persistSub(sub);
+    }
     if (fromDb !== start) setMeta(TRIAL_META_ID, start);
     subState.sub = sub;
     subState.start = start;
+    subState.maxSeenTime = maxSeen;
     return sub;
   })();
   return subState.ready;
 }
 
-async function getSubscriptionState() {
-  const devId = getDeviceId();
+async function saveServerLease(bundle) {
   const sub = await loadSubscription();
-  const now = Date.now(), key = String(sub.key || '').trim();
-  if (key) {
-    const exp = isTm2(key) ? await verifyActivation(devId, key) : (Number(sub.legacyExp) || 0);
-    if (exp && exp > now) {
-      const daysLeft = Math.ceil((exp - now) / 864e5);
-      return { valid: true, type: 'paid', daysLeft, exp };
-    }
-  }
-  const trialEnd = (Number(sub.trialStart) || subState.start || now) + (TRIAL_DAYS * 864e5);
-  if (now < trialEnd) {
-    const daysLeft = Math.ceil((trialEnd - now) / 864e5);
-    return { valid: true, type: 'trial', daysLeft, exp: trialEnd };
-  }
-  return { valid: false, type: 'expired', daysLeft: 0 };
+  sub.leaseBundle = bundle;
+  const srvTime = Number(bundle?.lease?.serverTime) || 0;
+  sub.maxSeenTime = Math.max(Date.now(), Number(sub.maxSeenTime) || 0, srvTime);
+  sub.lastSyncedAt = Date.now();
+  subState.maxSeenTime = sub.maxSeenTime;
+  subState.lastSyncOk = true;
+  persistSub(sub);
 }
 
-async function openSubscriptionModal(forceLock = false) {
-  const status = await getSubscriptionState();
+async function getSubscriptionState() {
+  const sub = await loadSubscription();
   const devId = getDeviceId();
-  $('deviceIdDisplay').textContent = devId;
-  showError('subError', '');
-  $('activationKeyInput').value = '';
+  const effectiveNow = Math.max(Date.now(), Number(sub.maxSeenTime) || 0, subState.maxSeenTime || 0);
 
+  // 1. Authoritative server-signed ECDSA lease (works 100% offline once synced!)
+  if (sub.leaseBundle) {
+    const lease = await verifySignedLease(devId, sub.leaseBundle);
+    if (lease) {
+      if (lease.status === 'suspended') {
+        return { valid: false, type: 'suspended', daysLeft: 0, exp: 0, shopCode: lease.shopCode, source: 'cloud', serverTime: lease.serverTime };
+      }
+      if (lease.isLifetime) {
+        return { valid: true, type: 'paid', daysLeft: 36500, exp: lease.exp, isLifetime: true, shopCode: lease.shopCode, source: 'cloud', serverTime: lease.serverTime };
+      }
+      if (lease.status === 'active' && lease.exp > effectiveNow) {
+        const daysLeft = Math.ceil((lease.exp - effectiveNow) / 864e5);
+        return { valid: true, type: 'paid', daysLeft, exp: lease.exp, shopCode: lease.shopCode, source: 'cloud', serverTime: lease.serverTime };
+      }
+      if (lease.status === 'trial' && lease.exp > effectiveNow) {
+        const daysLeft = Math.ceil((lease.exp - effectiveNow) / 864e5);
+        return { valid: true, type: 'trial', daysLeft, exp: lease.exp, shopCode: lease.shopCode, source: 'cloud', serverTime: lease.serverTime };
+      }
+      // Server lease exists and is expired — only allow a newer local offline TM3/TM2 code if present
+      const key = String(sub.key || '').trim();
+      if (key && (isTm3(key) || isTm2(key))) {
+        const keyExp = await verifyActivation(devId, key);
+        if (keyExp && keyExp > effectiveNow && keyExp > (lease.exp || 0)) {
+          const daysLeft = Math.ceil((keyExp - effectiveNow) / 864e5);
+          return { valid: true, type: 'paid', daysLeft, exp: keyExp, shopCode: lease.shopCode, source: 'offline-key' };
+        }
+      }
+      return { valid: false, type: 'expired', daysLeft: 0, exp: lease.exp || 0, shopCode: lease.shopCode, source: 'cloud', serverTime: lease.serverTime };
+    }
+  }
+
+  // 2. Local offline activation key (TM3 / TM2 / legacy TM) before first cloud sync
+  const key = String(sub.key || '').trim();
+  if (key) {
+    const exp = (isTm3(key) || isTm2(key)) ? await verifyActivation(devId, key) : (Number(sub.legacyExp) || 0);
+    if (exp && exp > effectiveNow) {
+      const daysLeft = Math.ceil((exp - effectiveNow) / 864e5);
+      return { valid: true, type: 'paid', daysLeft, exp, source: 'offline-key' };
+    }
+  }
+
+  // 3. Offline local trial fallback (synced with server as soon as internet is available)
+  const trialEnd = (Number(sub.trialStart) || subState.start || effectiveNow) + (TRIAL_DAYS * 864e5);
+  if (effectiveNow < trialEnd) {
+    const daysLeft = Math.ceil((trialEnd - effectiveNow) / 864e5);
+    return { valid: true, type: 'trial', daysLeft, exp: trialEnd, source: 'local' };
+  }
+  return { valid: false, type: 'expired', daysLeft: 0, source: 'local' };
+}
+
+async function syncCloudSubscription({ silent = true } = {}) {
+  if (subState.syncing || (typeof navigator !== 'undefined' && navigator.onLine === false)) return null;
+  subState.syncing = true;
+  try {
+    const sub = await loadSubscription();
+    const devId = getDeviceId();
+    const payload = {
+      action: 'sync',
+      device_id: devId,
+      shop_name: state.settings.shopName || '',
+      shop_phone: state.settings.shopPhone || '',
+      app_version: APP_VERSION,
+      local_trial_start: Number(sub.trialStart) || subState.start || Date.now(),
+    };
+    if (sub.key && isTm2(sub.key)) payload.tm2_code = sub.key;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(SUB_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUB_PUBLISHABLE_KEY },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.ok || !data.lease || !data.sig) return null;
+
+    if (data.developer_phone) DEVELOPER_PHONE = String(data.developer_phone);
+    const verified = await verifySignedLease(devId, { lease: data.lease, sig: data.sig });
+    if (verified) {
+      await saveServerLease({ lease: data.lease, sig: data.sig });
+      const status = await getSubscriptionState();
+      if (!status.valid) {
+        openSubscriptionModal(true);
+      } else if ($('subDialog')?.open) {
+        await renderSubscriptionModalState(status);
+      }
+      if (!silent) notify('تم تحديث حالة الاشتراك من السحابة.');
+      return status;
+    }
+    return null;
+  } catch {
+    if (!silent) notify('لا يوجد اتصال بالإنترنت حالياً. التطبيق يعمل بالنسخة المحفوظة على جهازك.');
+    return null;
+  } finally {
+    subState.syncing = false;
+  }
+}
+
+async function renderSubscriptionModalState(status) {
+  const devId = getDeviceId();
+  $('deviceIdDisplay').textContent = status.shopCode ? `${devId} · ${status.shopCode}` : devId;
   const box = $('subStatusBox');
   if (status.valid) {
     box.className = 'sub-status-box active';
     box.textContent = status.type === 'trial'
       ? `فترة تجريبية مجانية — متبقي ${money(status.daysLeft)} يوم`
-      : (status.daysLeft > 3000 ? 'اشتراك مفعل (مدى الحياة)' : `اشتراك مفعل — متبقي ${money(status.daysLeft)} يوم`);
+      : ((status.isLifetime || status.daysLeft > 3000) ? 'اشتراك مفعل (مدى الحياة)' : `اشتراك مفعل — متبقي ${money(status.daysLeft)} يوم`);
     $('subCloseBtn').hidden = false;
+  } else if (status.type === 'suspended') {
+    box.className = 'sub-status-box expired';
+    box.textContent = 'تم إيقاف الاشتراك على هذا الجهاز مؤقتاً. يرجى التواصل مع المطور.';
+    $('subCloseBtn').hidden = true;
   } else {
     box.className = 'sub-status-box expired';
-    box.textContent = 'انتهت الفترة التجريبية. يرجى إدخال كود التفعيل للمتابعة.';
+    box.textContent = 'انتهت الفترة التجريبية أو الاشتراك. يرجى إدخال كود التفعيل أو تحديث الحالة.';
     $('subCloseBtn').hidden = true;
   }
-
-  const dlg = $('subDialog');
-  if (!dlg.open) dlg.showModal();
-  if (forceLock) {
-    dlg.addEventListener('cancel', e => e.preventDefault());
+  const info = $('subSyncInfo');
+  if (info) {
+    const sub = subState.sub || {};
+    if (sub.lastSyncedAt) {
+      const d = new Date(sub.lastSyncedAt);
+      const t = new Intl.DateTimeFormat('ar-EG', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' }).format(d);
+      info.textContent = `متزامن سحابياً (آخر تحديث: ${t}) · يعمل بدون إنترنت تلقائياً`;
+    } else {
+      info.textContent = 'يعمل بدون إنترنت — سيتم التزامن تلقائياً عند توفر الاتصال';
+    }
   }
 }
 
-on('subStatusBtn', 'click', () => openSubscriptionModal(false));
+async function openSubscriptionModal(forceLock = false) {
+  const status = await getSubscriptionState();
+  showError('subError', '');
+  $('activationKeyInput').value = '';
+  await renderSubscriptionModalState(status);
+
+  const dlg = $('subDialog');
+  if (!dlg.open) dlg.showModal();
+  if (forceLock && !dlg.dataset.lockBound) {
+    dlg.dataset.lockBound = '1';
+    dlg.addEventListener('cancel', async e => {
+      const st = await getSubscriptionState().catch(() => ({ valid: false }));
+      if (!st.valid) e.preventDefault();
+    });
+  }
+}
+
+on('subStatusBtn', 'click', () => {
+  openSubscriptionModal(false);
+  syncCloudSubscription({ silent: true });
+});
+
+if ($('syncSubBtn')) {
+  on('syncSubBtn', 'click', async () => {
+    const btn = $('syncSubBtn');
+    btn.disabled = true;
+    const oldText = btn.textContent;
+    btn.textContent = 'جاري التحديث...';
+    const st = await syncCloudSubscription({ silent: false });
+    btn.disabled = false;
+    btn.textContent = oldText;
+    if (st && st.valid && $('subDialog').open) {
+      await renderSubscriptionModalState(st);
+    }
+  });
+}
 
 on('copyDeviceIdBtn', 'click', () => {
   navigator.clipboard?.writeText(getDeviceId());
@@ -1249,7 +1462,8 @@ on('copyDeviceIdBtn', 'click', () => {
 });
 
 on('whatsappSubBtn', 'click', () => {
-  const msg = `السلام عليكم، أرغب في تفعيل اشتراك تطبيق «مدير الترزي».\nرقم جهازي هو: ${getDeviceId()}`;
+  const shop = state.settings.shopName ? `\nاسم المحل: ${state.settings.shopName}` : '';
+  const msg = `السلام عليكم، أرغب في تفعيل اشتراك تطبيق «مدير الترزي».\nرقم جهازي هو: ${getDeviceId()}${shop}`;
   window.open(`https://wa.me/${DEVELOPER_PHONE}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
 });
 
@@ -1267,21 +1481,88 @@ on('subForm', 'submit', async e => {
   const key = cleanKey($('activationKeyInput').value);
   const devId = getDeviceId();
   if (!key) return showError('subError', 'اكتب كود التفعيل الأول.');
-  if (/^TM-/i.test(key)) return showError('subError', 'الكود ده من النظام القديم ومبقى يتحقق هنا. اطلب كود جديد من المطور.');
-  const exp = await verifyActivation(devId, key);
-  if (!exp) return showError('subError', subtleCrypto ? 'كود التفعيل غير صحيح أو لا يطابق رقم هذا الجهاز.' : 'المتصفح لا يقدر يتحقق من الكود على العنوان الحالي. افتح التطبيق من localhost أو من النسخة المثبتة.');
-  if (exp <= Date.now()) return showError('subError', 'هذا الكود منتهي الصلاحية.');
-  const sub = await loadSubscription();
-  sub.key = key;
-  delete sub.legacyExp;
-  try { localStorage.setItem(SUB_KEY, JSON.stringify(sub)); } catch {}
-  closeDialog($('subDialog'));
-  notify('تم تفعيل الاشتراك بنجاح!');
+  if (/^TM-/i.test(key)) return showError('subError', 'الكود ده من النظام القديم. اطلب كود جديد من المطور.');
+
+  showError('subError', '');
+  const submitBtn = $('subForm').querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    // Try online cloud redemption first (handles short TRZ-XXXX-XXXX codes AND syncs TM3/TM2!)
+    if (navigator.onLine !== false) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        const res = await fetch(SUB_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SUB_PUBLISHABLE_KEY },
+          body: JSON.stringify({
+            action: 'redeem',
+            device_id: devId,
+            code: key,
+            shop_name: state.settings.shopName || '',
+            shop_phone: state.settings.shopPhone || '',
+            app_version: APP_VERSION,
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const data = await res.json().catch(() => null);
+        if (data && data.ok && data.lease && data.sig) {
+          const verified = await verifySignedLease(devId, { lease: data.lease, sig: data.sig });
+          if (verified) {
+            await saveServerLease({ lease: data.lease, sig: data.sig });
+            const sub = await loadSubscription();
+            if (isTm3(key) || isTm2(key)) sub.key = key;
+            delete sub.legacyExp;
+            persistSub(sub);
+            closeDialog($('subDialog'));
+            notify('تم تفعيل الاشتراك بنجاح ومزامنته سحابياً!');
+            return;
+          }
+        }
+        if (data && !data.ok && data.message) {
+          showError('subError', data.message);
+          return;
+        }
+      } catch {
+        // Network error — fall through to offline check below
+      }
+    }
+
+    // Offline fallback: TM3 and TM2 signed codes work even with ZERO internet!
+    if (isTm3(key) || isTm2(key)) {
+      const exp = await verifyActivation(devId, key);
+      if (!exp) {
+        return showError('subError', subtleCrypto ? 'كود التفعيل غير صحيح أو لا يطابق رقم هذا الجهاز.' : 'المتصفح لا يقدر يتحقق من الكود على العنوان الحالي. افتح التطبيق من localhost أو من النسخة المثبتة.');
+      }
+      if (exp <= Math.max(Date.now(), subState.maxSeenTime || 0)) {
+        return showError('subError', 'هذا الكود منتهي الصلاحية.');
+      }
+      const sub = await loadSubscription();
+      sub.key = key;
+      delete sub.legacyExp;
+      persistSub(sub);
+      closeDialog($('subDialog'));
+      notify('تم تفعيل الاشتراك بنجاح (بدون إنترنت)!');
+      return;
+    }
+
+    showError('subError', 'تعذر الاتصال بالإنترنت للتحقق من الكود القصير. اتصل بالنت مرة واحدة لتفعيله أو استخدم كود أوفلاين (TM3).');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
 });
 
+// Check local state immediately (instant offline startup), then sync silently in background
 getSubscriptionState().then(status => {
   if (!status.valid) openSubscriptionModal(true);
+  syncCloudSubscription({ silent: true });
 }).catch(() => {});
+
+window.addEventListener('online', () => {
+  syncCloudSubscription({ silent: true });
+});
 
 /* ===== عارض تكبير الصور (Lightbox Dialog with Pinch-to-Zoom & Pan) ===== */
 (() => {

@@ -838,6 +838,12 @@ function openSettings() {
   $('shopName').value = state.settings.shopName;
   $('shopPhone').value = state.settings.shopPhone;
   $('extraMeasures').value = state.settings.extraMeasures.map(m => m.label).join('\n');
+  if ($('settingsCloudCode')) {
+    const devId = typeof getDeviceId === 'function' ? getDeviceId() : '';
+    const shopCode = subState?.sub?.leaseBundle?.lease?.shopCode || '';
+    $('settingsCloudCode').textContent = shopCode ? `${devId} · ${shopCode}` : devId;
+  }
+  if ($('restoreCloudCodeInput')) $('restoreCloudCodeInput').value = '';
   showError('settingsError', '');
   $('settingsDialog').showModal();
 }
@@ -1108,7 +1114,7 @@ setTimeout(showInstallPromptUI, 600);
 /* ===== نظام الاشتراك والتفعيل السحابي (Offline-First) ===== */
 const SUB_API_URL = 'https://kylqswqlggzajnoyfmqh.supabase.co/functions/v1/subscription-api';
 const SUB_PUBLISHABLE_KEY = 'sb_publishable_b-AspUjtuypfYZkPugCsng_IBR67gV7';
-const APP_VERSION = 'v28';
+const APP_VERSION = 'v29';
 let DEVELOPER_PHONE = '201003935491';
 const SUB_KEY = 'tailor_subscription_v1';
 const TRIAL_DAYS = 7;
@@ -1476,6 +1482,85 @@ on('pasteKeyBtn', 'click', async () => {
   } catch { notify('مقدرتش أقرا الحافظة. الصق الكود في الخانة يدويًا.'); }
 });
 
+async function restoreByCloudCode(rawCode, errorElId) {
+  const cloudCode = cleanKey(rawCode).toUpperCase();
+  if (cloudCode.length < 3) {
+    showError(errorElId, 'اكتب الكود السحابي بشكل صحيح (مثال: DEV-XXXXXX).');
+    return false;
+  }
+  if (navigator.onLine === false) {
+    showError(errorElId, 'استرجاع الاشتراك يحتاج اتصال إنترنت مرة واحدة، وبعدها يعمل التطبيق بدون نت.');
+    return false;
+  }
+  showError(errorElId, '');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    const res = await fetch(SUB_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUB_PUBLISHABLE_KEY },
+      body: JSON.stringify({
+        action: 'restore_by_code',
+        cloud_code: cloudCode,
+        from_device_id: getDeviceId(),
+        shop_name: state.settings.shopName || '',
+        shop_phone: state.settings.shopPhone || '',
+        app_version: APP_VERSION,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await res.json().catch(() => null);
+    if (!data || !data.ok || !data.device_id || !data.lease || !data.sig) {
+      showError(errorElId, data?.message || 'تعذر استرجاع الاشتراك. تأكد من الكود السحابي.');
+      return false;
+    }
+    const verified = await verifySignedLease(data.device_id, { lease: data.lease, sig: data.sig });
+    if (!verified) {
+      showError(errorElId, 'تعذر التحقق من توقيع السحابة.');
+      return false;
+    }
+    try { localStorage.setItem('tailor_device_id', data.device_id); } catch {}
+    setMeta(DEVICE_META_ID, data.device_id);
+    await saveServerLease({ lease: data.lease, sig: data.sig });
+    if ($('settingsCloudCode')) {
+      $('settingsCloudCode').textContent = data.shop_code ? `${data.device_id} · ${data.shop_code}` : data.device_id;
+    }
+    const st = await getSubscriptionState();
+    if ($('subDialog')?.open) {
+      if (st.valid) closeDialog($('subDialog'));
+      else await renderSubscriptionModalState(st);
+    }
+    notify(st.valid ? 'تم استرجاع اشتراكك السحابي بنجاح!' : 'تم ربط الكود السحابي، لكن الاشتراك منتهي حالياً.');
+    return true;
+  } catch {
+    showError(errorElId, 'تعذر الاتصال بالسحابة. تأكد من الإنترنت وحاول مرة أخرى.');
+    return false;
+  }
+}
+
+if ($('copySettingsCloudCode')) {
+  on('copySettingsCloudCode', 'click', () => {
+    navigator.clipboard?.writeText(getDeviceId());
+    notify('تم نسخ الكود السحابي. احتفظ به في مكان آمن.');
+  });
+}
+
+if ($('restoreCloudCodeBtn')) {
+  on('restoreCloudCodeBtn', 'click', async () => {
+    const btn = $('restoreCloudCodeBtn');
+    const input = $('restoreCloudCodeInput');
+    if (!input) return;
+    btn.disabled = true;
+    const oldText = btn.textContent;
+    btn.textContent = 'جاري الاسترجاع...';
+    const ok = await restoreByCloudCode(input.value, 'settingsError');
+    btn.disabled = false;
+    btn.textContent = oldText;
+    if (ok) input.value = '';
+  });
+}
+
 on('subForm', 'submit', async e => {
   e.preventDefault();
   const key = cleanKey($('activationKeyInput').value);
@@ -1488,6 +1573,11 @@ on('subForm', 'submit', async e => {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    // Allow pasting a saved Cloud Recovery Code (DEV-... or SHP-...) directly in activation dialog too!
+    if (/^(DEV|SHP)-/i.test(key)) {
+      await restoreByCloudCode(key, 'subError');
+      return;
+    }
     // Try online cloud redemption first (handles short TRZ-XXXX-XXXX codes AND syncs TM3/TM2!)
     if (navigator.onLine !== false) {
       try {
